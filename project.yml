@@ -1,0 +1,41 @@
+name: GitBadge
+
+settings:
+  base:
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: 3UVC96XN6D
+
+targets:
+
+  GitBadge:
+    type: application
+    platform: macOS
+    sources:
+      - App
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.darrenkuro.GitBadge
+        GENERATE_INFOPLIST_FILE: true
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+    dependencies:
+      - target: GitBadgeExtension
+
+  GitBadgeExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Extension
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.darrenkuro.GitBadge.Extension
+        INFOPLIST_FILE: Extension/Info.plist
+        GENERATE_INFOPLIST_FILE: false
+        ENABLE_APP_SANDBOX: true
+        CODE_SIGN_ENTITLEMENTS: Extension/GitBadgeExtension.entitlements
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks"
+    frameworks:
+      - sdk: FinderSync.framework
