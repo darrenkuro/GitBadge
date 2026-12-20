@@ -12,10 +12,13 @@ targets:
     type: application
     platform: macOS
     sources:
-      - App
+      - path: App
+        excludes:
+          - Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.darrenkuro.GitBadge
+        INFOPLIST_FILE: App/Info.plist
         GENERATE_INFOPLIST_FILE: true
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
