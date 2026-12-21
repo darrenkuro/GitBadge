@@ -18,17 +18,17 @@ struct Config: Equatable {
     var limit = defaultRepoLimit
 }
 
-// Parses the config file: one directive per line, `#` starts a comment, blank
-// lines are ignored. Paths come back expanded; each error names its line.
+// Parses the config file: one directive per line; blank lines and lines whose first
+// non-blank character is `#` are ignored. A `#` anywhere else is part of the line, so
+// paths may contain it. Paths come back expanded; each error names its line.
 func parseConfig(_ text: String, home: String,
                  isDirectory: (String) -> Bool) -> (config: Config, errors: [String]) {
     var config = Config()
     var errors: [String] = []
 
     for (index, rawLine) in text.components(separatedBy: .newlines).enumerated() {
-        var line = rawLine.trimmingCharacters(in: .whitespaces)
+        let line = rawLine.trimmingCharacters(in: .whitespaces)
         if line.hasPrefix("#") { continue }
-        if let comment = line.range(of: " #") { line = String(line[..<comment.lowerBound]) }
         let parts = line.split(maxSplits: 1, whereSeparator: \.isWhitespace)
             .map { $0.trimmingCharacters(in: .whitespaces) }
         guard let directive = parts.first else { continue }

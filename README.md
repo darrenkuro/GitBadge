@@ -103,7 +103,7 @@ On macOS 14 the switch is under **Privacy & Security → Extensions → Added Ex
 
 ### Configuration
 
-GitBadge reads `~/.config/gitbadge/config` (`$XDG_CONFIG_HOME/gitbadge/config` when the app sees that variable). One directive per line; `#` starts a comment:
+GitBadge reads `~/.config/gitbadge/config` (`$XDG_CONFIG_HOME/gitbadge/config` when the app sees that variable). It can be a symlink, so a dotfiles manager such as home-manager can own it. One directive per line; a line whose first non-blank character is `#` is a comment. A `#` anywhere else is part of the line, so a path may contain one and a comment cannot follow a directive:
 
 ```
 include ~/Documents

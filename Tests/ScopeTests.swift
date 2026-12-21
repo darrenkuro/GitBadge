@@ -17,7 +17,8 @@ final class ScopeTests: XCTestCase {
         # GitBadge
         include ~/Documents
 
-        include /Volumes/Work/   # trailing slash and comment
+          # indented comment
+        include /Volumes/Work/
         exclude ~/Documents/dumps
         exclude node_modules
         \tlimit\t30
@@ -36,6 +37,22 @@ final class ScopeTests: XCTestCase {
     func testPathWithSpacesIsKept() {
         let result = parse("include ~/My Repos", folders: ["/Users/me/My Repos"])
         XCTAssertEqual(result.config.includes, ["/Users/me/My Repos"])
+    }
+
+    func testHashInsideALineIsPartOfThePath() {
+        let result = parse("include ~/a #1\nexclude ~/a #1/old #2\nexclude #tmp",
+                           folders: ["/Users/me/a #1"])
+        XCTAssertEqual(result.errors, [])
+        XCTAssertEqual(result.config, Config(includes: ["/Users/me/a #1"],
+                                             excludes: ["/Users/me/a #1/old #2", "#tmp"]))
+    }
+
+    // A trailing comment is not stripped: on an include or a limit it is an error.
+    func testTrailingCommentIsAnError() {
+        XCTAssertEqual(parse("include ~/Documents # mine\nlimit 30 # more").errors, [
+            "line 1: ~/Documents # mine is not a folder",
+            "line 2: limit needs a whole number of at least 1",
+        ])
     }
 
     func testErrorsNameTheirLine() {
