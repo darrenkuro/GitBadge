@@ -62,6 +62,13 @@ class GitBadgeSync: FIFinderSync {
     // not a network call per repo. "Refresh Git Status" ignores it.
     private let fetchInterval: TimeInterval = 5 * 60
 
+    // At most 60 fetch starts per 5 minutes across all repos, guarded by stateQueue.
+    private var fetchBudget = FetchBudget(max: 60, window: 5 * 60)
+
+    // Whether each parent folder is crowded, recounted after a minute; guarded by stateQueue.
+    private var crowdedCache: [String: (crowded: Bool, at: Date)] = [:]
+    private var repoLimit = defaultRepoLimit
+
     // Fetches get their own queue so a slow remote never delays a badge.
     private let fetchQueue: OperationQueue = {
         let queue = OperationQueue()
@@ -290,11 +297,14 @@ class GitBadgeSync: FIFinderSync {
         let includes = defaults?.stringArray(forKey: SharedSettings.includes) ?? []
         let bookmarks = defaults?.dictionary(forKey: SharedSettings.bookmarks) as? [String: Data] ?? [:]
         let excludes = defaults?.stringArray(forKey: SharedSettings.excludes) ?? []
+        let limit = defaults?.integer(forKey: SharedSettings.limit) ?? 0
         let newScope = Scope(includes: includes, excludes: excludes, home: realHome.path)
 
         updateGrants(includes, appBookmarks: bookmarks)
         let dropped = stateQueue.sync { () -> [String] in
             scope = newScope
+            repoLimit = limit > 0 ? limit : defaultRepoLimit
+            crowdedCache.removeAll()
             let dropped = statusCache.keys.filter { !newScope.covers($0) }
             dropped.forEach { statusCache.removeValue(forKey: $0) }
             return dropped
@@ -414,15 +424,18 @@ class GitBadgeSync: FIFinderSync {
         fetchTimer = timer
     }
 
-    // Fetches the repo off the badge path if shouldFetch allows it, then
-    // re-runs the local status. On any failure (offline, no credentials,
-    // timeout) the badge from the local refs stays.
+    // Fetches the repo off the badge path if it is outside a crowded folder,
+    // shouldFetch allows it and the budget has room, then re-runs the local
+    // status. On any failure (offline, no credentials, timeout) the badge from
+    // the local refs stays.
     private func fetchInBackground(_ url: URL, forced: Bool) {
         let path = url.path
+        guard !inCrowdedFolder(path) else { return }
         let now = Date()
         let due = stateQueue.sync { () -> Bool in
             guard shouldFetch(lastFetch: lastFetch[path], inFlight: fetchInFlight.contains(path),
-                              forced: forced, now: now, minInterval: fetchInterval) else {
+                              forced: forced, now: now, minInterval: fetchInterval),
+                  fetchBudget.take(at: now) else {
                 return false
             }
             fetchInFlight.insert(path)
@@ -441,6 +454,20 @@ class GitBadgeSync: FIFinderSync {
             self.stateQueue.sync { _ = self.fetchInFlight.remove(path) }
             if fetched { self.refreshLocal(path) }
         }
+    }
+
+    // Counts the repos next to this one at most once a minute per folder, so a
+    // clone dump that appears later is never fetched.
+    private func inCrowdedFolder(_ path: String) -> Bool {
+        let parent = (path as NSString).deletingLastPathComponent
+        let now = Date()
+        let (cached, limit) = stateQueue.sync { (crowdedCache[parent], repoLimit) }
+        if let cached, now.timeIntervalSince(cached.at) < 60 { return cached.crowded }
+
+        let crowded = isCrowded(repoChildren: countRepoChildren(in: parent, upTo: limit + 1),
+                                limit: limit)
+        stateQueue.sync { crowdedCache[parent] = (crowded, now) }
+        return crowded
     }
 
     // Config for a fetch that runs no program named in the repo's own config:
