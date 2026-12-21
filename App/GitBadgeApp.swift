@@ -36,13 +36,13 @@ struct ContentView: View {
             Text("Enable the extension in:")
                 .foregroundStyle(.secondary)
 
-            Text("System Settings → Privacy & Security → Extensions → Added Extensions")
+            Text("System Settings → General → Login Items & Extensions → Extensions → GitBadge ⓘ → File Provider")
                 .font(.callout)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
 
-            Button("Open Extensions Settings") {
-                // Deep link to the Extensions pane in System Settings
+            Button("Open Login Items & Extensions") {
+                // Deep link; opens General → Login Items & Extensions in System Settings
                 NSWorkspace.shared.open(
                     URL(string: "x-apple.systempreferences:com.apple.ExtensionsPreferences")!
                 )
