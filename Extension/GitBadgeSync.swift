@@ -42,8 +42,19 @@ class GitBadgeSync: FIFinderSync {
         return queue
     }()
 
-    // Real home directory — sandbox redirects HOME to the container.
-    private let realHomePath = String(cString: getpwuid(getuid())!.pointee.pw_dir)
+    // Folder whose repos get badges, relative to the home directory. Must match
+    // the home-relative-path entry in GitBadgeExtension.entitlements.
+    private let watchedFolder = "Documents/dev"
+
+    // Real home directory — sandbox redirects HOME to the container, and
+    // FileManager.homeDirectoryForCurrentUser returns the container path,
+    // so we resolve it via passwd.
+    private let realHome: URL = {
+        if let entry = getpwuid(getuid()), let dir = entry.pointee.pw_dir {
+            return URL(fileURLWithPath: String(cString: dir))
+        }
+        return URL(fileURLWithPath: "/Users/" + NSUserName())
+    }()
 
     // /usr/bin/git is an xcrun shim that refuses to run in sandbox.
     // Use the real git binary from Xcode or Command Line Tools directly.
@@ -65,11 +76,7 @@ class GitBadgeSync: FIFinderSync {
 
         // ── Register monitored folder ───────────────────────────────────
         // Finder only calls our methods for items inside these directories.
-        // We watch ~/Documents/dev where all your git repos live.
-        // Note: In sandbox, FileManager.homeDirectoryForCurrentUser returns
-        // the container path, so we resolve the real home via passwd.
-        let realHome = URL(fileURLWithPath: realHomePath)
-        let devFolder = realHome.appendingPathComponent("Documents/dev")
+        let devFolder = realHome.appendingPathComponent(watchedFolder)
 
         FIFinderSyncController.default().directoryURLs = [devFolder]
         os_log("GitBadgeSync init — monitoring: %{public}@, git: %{public}@", log: log, devFolder.path, gitURL.path)
@@ -187,7 +194,7 @@ class GitBadgeSync: FIFinderSync {
     // GIT_OPTIONAL_LOCKS=0 keeps status from rewriting .git/index under a lock.
     private func runGit(_ arguments: [String], in directory: String) -> String? {
         let output = run(gitURL, arguments, in: directory,
-                         environment: ["HOME": realHomePath, "GIT_OPTIONAL_LOCKS": "0"],
+                         environment: ["HOME": realHome.path, "GIT_OPTIONAL_LOCKS": "0"],
                          timeout: 10)
         if output == nil {
             os_log("git %{public}@ in %{public}@ failed or timed out", log: log,
