@@ -2,15 +2,12 @@
 
 ## Follow-ups
 - [ ] The config is in hm now (MacBook only; the iMac has no GitBadge) — needs Darren: remove the hand-made `~/.config/gitbadge/config`, then `! re` so the hm link takes its place, then `open -g -a GitBadge` (2026-12-21)
-- [ ] Look up git from Homebrew or Nix when Xcode and the Command Line Tools are missing (2026-12-21)
+- [ ] Live-check the Homebrew / Nix git fallback (`ebbab0e`) on a Mac without Xcode or the Command Line Tools: the app's status shows `Git: /nix/store/…` or `/opt/homebrew/Cellar/…`, and badges appear (sandboxed exec from those prefixes is untested). The installed app predates `2cd10b2`..`dd6d3e7`; reinstall per the README to get them (2026-12-21)
 - [ ] Check the macOS 14 settings path from the README on a macOS 14 machine (2026-12-21)
 - [ ] Clean filters from `.gitattributes` still run on `git status` (git-lfs needs them): decide whether a repo-level filter driver should be refused (2026-12-21)
-- [ ] A repo with no credential helper anywhere logs one error line per fetch (`git config --get-regexp` exits 1 on no match) (2026-12-21)
 - [ ] Build output written inside a repo re-runs its status every 2 s while it lasts; ignore paths git ignores if that shows up in CPU (2026-12-21)
 - [ ] Confirm the app's plain bookmark still grants the extension access after a reboot; if not, apply the config at login (2026-12-21)
 - [ ] Let the extension report crowded folders it finds at runtime, so the app can list them (2026-12-21)
-- [ ] The apply-time scan stops at 50,000 folders: `42tirana/resources/data/exams` alone has ~55,000, so without that exclude crowded folders past it go unreported (2026-12-21)
-- [ ] A global `url.<ssh>.insteadOf=https://github.com/` would send GitHub fetches back to ssh, which the extension refuses; document or override if anyone uses it (2026-12-21)
 - [ ] CI floats on `macos-latest` and an unpinned `brew install xcodegen`; pin if it breaks (2026-12-21)
 - [ ] Finder did not relaunch the extension within about two minutes of it being killed; `pluginkit -e ignore -i com.darrenkuro.GitBadge.Extension && pluginkit -e use -i com.darrenkuro.GitBadge.Extension` brought it back in a second. Find out when Finder relaunches it, and put the command in the README if badges can stay gone (2026-12-21)
 
