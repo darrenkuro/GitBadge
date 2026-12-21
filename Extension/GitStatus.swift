@@ -104,9 +104,11 @@ func repos(affectedBy eventPaths: [String], rescan: Bool,
 // ─────────────────────────────────────────────────────────────────────────────
 
 // Runs an executable and returns its stdout. Returns nil if it could not
-// start, exited non-zero, or was terminated after `timeout` seconds.
+// start, exited with a status outside `success`, or was terminated after
+// `timeout` seconds.
 func run(_ executable: URL, _ arguments: [String], in directory: String,
-         environment: [String: String], timeout: TimeInterval) -> String? {
+         environment: [String: String], timeout: TimeInterval,
+         success: Set<Int32> = [0]) -> String? {
     let process = Process()
     let pipe = Pipe()
 
@@ -132,7 +134,7 @@ func run(_ executable: URL, _ arguments: [String], in directory: String,
     process.waitUntilExit()
     kill.cancel()
 
-    guard process.terminationReason == .exit, process.terminationStatus == 0 else {
+    guard process.terminationReason == .exit, success.contains(process.terminationStatus) else {
         return nil
     }
     return String(data: data, encoding: .utf8)

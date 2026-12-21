@@ -175,6 +175,12 @@ final class GitStatusTests: XCTestCase {
         XCTAssertNil(runTool("/usr/bin/false"))
     }
 
+    func testRunAcceptsListedExitStatus() {
+        // `git config --get-regexp` exits 1 when nothing matches: empty output, not a failure.
+        XCTAssertEqual(runTool("/usr/bin/false", success: [0, 1]), "")
+        XCTAssertNil(runTool("/bin/sh", ["-c", "exit 2"], success: [0, 1]))
+    }
+
     func testRunTimeoutIsNil() {
         let start = Date()
         XCTAssertNil(runTool("/bin/sleep", ["5"], timeout: 0.2))
@@ -188,7 +194,7 @@ final class GitStatusTests: XCTestCase {
 
 // At file scope: inside an XCTestCase, `run` resolves to XCTestCase.run().
 private func runTool(_ path: String, _ arguments: [String] = [],
-                     timeout: TimeInterval = 5) -> String? {
+                     timeout: TimeInterval = 5, success: Set<Int32> = [0]) -> String? {
     run(URL(fileURLWithPath: path), arguments, in: NSTemporaryDirectory(),
-        environment: [:], timeout: timeout)
+        environment: [:], timeout: timeout, success: success)
 }

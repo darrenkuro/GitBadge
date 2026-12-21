@@ -423,9 +423,10 @@ class GitBadgeSync: FIFinderSync {
 
     // Runs no program from the repo's config, keeps global helpers, fetches GitHub SSH over HTTPS.
     private func fetchConfig(in path: String) -> [String] {
+        // Exit 1 is no match: no credential helper anywhere, not a failure.
         let helpers = runGit(["config", "--show-scope", "-z",
                               "--get-regexp", #"^credential\..*helper$"#],
-                             in: path, environment: statusEnvironment, timeout: 10)
+                             in: path, environment: statusEnvironment, timeout: 10, success: [0, 1])
         return ["core.hooksPath=/dev/null", "core.alternateRefsCommand=true",
                 "url.https://github.com/.insteadOf=git@github.com:",
                 "url.https://github.com/.insteadOf=ssh://git@github.com/"]
@@ -454,9 +455,10 @@ class GitBadgeSync: FIFinderSync {
 
     // Each config entry is passed as `-c key=value`, ahead of the subcommand.
     private func runGit(_ arguments: [String], in directory: String, config: [String] = [],
-                        environment: [String: String], timeout: TimeInterval) -> String? {
+                        environment: [String: String], timeout: TimeInterval,
+                        success: Set<Int32> = [0]) -> String? {
         let output = run(gitURL, config.flatMap { ["-c", $0] } + arguments, in: directory,
-                         environment: environment, timeout: timeout)
+                         environment: environment, timeout: timeout, success: success)
         if output == nil {
             os_log("git %{public}@ failed or timed out in %{private}@", log: log, type: .error,
                    arguments.first ?? "", directory)
