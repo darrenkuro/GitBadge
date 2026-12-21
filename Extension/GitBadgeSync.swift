@@ -62,13 +62,13 @@ class GitBadgeSync: FIFinderSync {
         // ── Register badge images ───────────────────────────────────────
         // Each badge has: an image, a label (for accessibility), and an ID.
         // We define 6 states a git repo can be in.
-        let badges: [(symbol: String, label: String, id: String, color: NSColor)] = [
-            ("circle.fill", "Clean",     "clean",    .systemGreen),
-            ("circle.fill", "Push",      "push",     .systemOrange),
-            ("circle.fill", "Pull",      "pull",     .systemBlue),
-            ("circle.fill", "Dirty",     "dirty",    .systemYellow),
-            ("circle.fill", "Diverged",  "diverged", .systemRed),
-            ("circle.fill", "No Remote", "noremote", .systemGray),
+        let badges: [(symbol: String, label: String, id: Badge, color: NSColor)] = [
+            ("circle.fill", "Clean",     .clean,    .systemGreen),
+            ("circle.fill", "Push",      .push,     .systemOrange),
+            ("circle.fill", "Pull",      .pull,     .systemBlue),
+            ("circle.fill", "Dirty",     .dirty,    .systemYellow),
+            ("circle.fill", "Diverged",  .diverged, .systemRed),
+            ("circle.fill", "No Remote", .noremote, .systemGray),
         ]
 
         for badge in badges {
@@ -84,7 +84,7 @@ class GitBadgeSync: FIFinderSync {
             FIFinderSyncController.default().setBadgeImage(
                 tinted ?? image,
                 label: badge.label,
-                forBadgeIdentifier: badge.id
+                forBadgeIdentifier: badge.id.rawValue
             )
         }
     }
@@ -115,7 +115,8 @@ class GitBadgeSync: FIFinderSync {
         // Run git status on a background thread to avoid blocking Finder.
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self else { return }
-            let badge = self.checkGitStatus(at: url)
+            // No result means git could not run: an empty identifier removes the badge.
+            let badge = self.checkGitStatus(at: url)?.rawValue ?? ""
             os_log("Badge for %{public}@: %{public}@", log: log, url.lastPathComponent, badge)
             self.cacheQueue.sync { self.statusCache[url.path] = badge }
             FIFinderSyncController.default().setBadgeIdentifier(badge, for: url)
@@ -163,48 +164,11 @@ class GitBadgeSync: FIFinderSync {
     // MARK: - Git Status Check
     // ─────────────────────────────────────────────────────────────────────
 
-    // Runs git commands to determine repo state. Called on background thread.
-    //
-    // Decision tree:
-    //   1. Any uncommitted changes?  → "dirty"
-    //   2. Both ahead and behind?    → "diverged"
-    //   3. Ahead of remote?          → "push"
-    //   4. Behind remote?            → "pull"
-    //   5. Otherwise                 → "clean"
-    private func checkGitStatus(at url: URL) -> String {
-        let path = url.path
-
-        // Check for uncommitted changes: git status --porcelain
-        let status = runGit(["status", "--porcelain"], in: path)
-        let isDirty = !(status?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-
-        if isDirty {
-            return "dirty"
-        }
-
-        // Check ahead/behind: git rev-list --left-right --count @{u}...HEAD
-        // Output: "3\t1" = 3 behind, 1 ahead
-        // Fails if no upstream → "noremote"
-        guard let revList = runGit(
-            ["rev-list", "--left-right", "--count", "@{u}...HEAD"], in: path
-        ) else {
-            return "noremote"
-        }
-
-        let parts = revList.trimmingCharacters(in: .whitespacesAndNewlines)
-            .split(separator: "\t")
-
-        guard parts.count == 2,
-              let behind = Int(parts[0]),
-              let ahead = Int(parts[1]) else {
-            return "clean"
-        }
-
-        if ahead > 0 && behind > 0 { return "diverged" }
-        if ahead > 0 { return "push" }
-        if behind > 0 { return "pull" }
-
-        return "clean"
+    // Runs one git status to determine repo state. Called on background thread.
+    // Returns nil when git could not run. Badge rules: see GitStatus.swift.
+    private func checkGitStatus(at url: URL) -> Badge? {
+        runGit(["status", "--porcelain=v2", "--branch"], in: url.path)
+            .map(badge(forPorcelainV2:))
     }
 
     private func runGit(_ arguments: [String], in directory: String) -> String? {

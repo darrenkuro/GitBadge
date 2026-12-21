@@ -24,6 +24,9 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
     dependencies:
       - target: GitBadgeExtension
+    scheme:
+      testTargets:
+        - GitBadgeTests
 
   GitBadgeExtension:
     type: app-extension
@@ -42,3 +45,14 @@ targets:
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks"
     frameworks:
       - sdk: FinderSync.framework
+
+  GitBadgeTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tests
+      - Extension/GitStatus.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.darrenkuro.GitBadge.Tests
+        GENERATE_INFOPLIST_FILE: true
