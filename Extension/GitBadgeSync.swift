@@ -22,9 +22,11 @@ private let log = OSLog(subsystem: "com.darrenkuro.GitBadge.Extension", category
 
 class GitBadgeSync: FIFinderSync {
 
-    // Cache git status to avoid re-running git commands for folders
-    // that haven't changed. Key = folder path, Value = badge identifier.
-    private var statusCache: [String: String] = [:]
+    // Cache git status so a badge shows at once. Key = folder path,
+    // Value = badge identifier and when it was computed. An entry older
+    // than maxAge is still shown, then refreshed in the background.
+    private var statusCache: [String: (badge: String, at: Date)] = [:]
+    private let maxAge: TimeInterval = 5
 
     // Repos with a status run in progress, so a repeated request starts no second one.
     private var inFlight: Set<String> = []
@@ -118,12 +120,12 @@ class GitBadgeSync: FIFinderSync {
             return  // Not a git repo — no badge
         }
 
-        // Check cache first
+        // Check cache first; a stale entry is shown, then refreshed below.
         let path = url.path
         let cached = stateQueue.sync { statusCache[path] }
         if let cached {
-            FIFinderSyncController.default().setBadgeIdentifier(cached, for: url)
-            return
+            FIFinderSyncController.default().setBadgeIdentifier(cached.badge, for: url)
+            if Date().timeIntervalSince(cached.at) < maxAge { return }
         }
 
         // Skip if a status run for this repo is already in flight.
@@ -136,20 +138,11 @@ class GitBadgeSync: FIFinderSync {
             let badge = self.checkGitStatus(at: url)?.rawValue ?? ""
             os_log("Badge for %{public}@: %{public}@", log: log, url.lastPathComponent, badge)
             self.stateQueue.sync {
-                self.statusCache[path] = badge
+                self.statusCache[path] = (badge, Date())
                 self.inFlight.remove(path)
             }
             FIFinderSyncController.default().setBadgeIdentifier(badge, for: url)
         }
-    }
-
-    // ─────────────────────────────────────────────────────────────────────
-    // MARK: - Observation Lifecycle (protocol methods)
-    // ─────────────────────────────────────────────────────────────────────
-
-    // ObjC name: beginObservingDirectoryAtURL:
-    override func beginObservingDirectory(at url: URL) {
-        stateQueue.sync { statusCache.removeAll() }
     }
 
     // ─────────────────────────────────────────────────────────────────────
