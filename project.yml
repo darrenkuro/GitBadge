@@ -6,6 +6,8 @@ settings:
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: 3UVC96XN6D
     APP_GROUP: "$(DEVELOPMENT_TEAM).com.darrenkuro.GitBadge"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
 
 targets:
 
@@ -23,8 +25,6 @@ targets:
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/GitBadge.entitlements
         GENERATE_INFOPLIST_FILE: true
-        MARKETING_VERSION: "1.0"
-        CURRENT_PROJECT_VERSION: "1"
     dependencies:
       - target: GitBadgeExtension
     scheme:
