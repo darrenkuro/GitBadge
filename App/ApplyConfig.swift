@@ -50,9 +50,16 @@ func applyConfig() -> (report: String, ok: Bool) {
     defaults.set(bookmarks, forKey: SharedSettings.bookmarks)
     defaults.set(excludes, forKey: SharedSettings.excludes)
     defaults.set(config.limit, forKey: SharedSettings.limit)
+    let git = findGit(in: toolchainGits + packageGits(home: home, user: NSUserName()),
+                      isExecutable: FileManager.default.isExecutableFile(atPath:),
+                      resolve: realPath)
+    defaults.set(git, forKey: SharedSettings.git)
     defaults.synchronize()
     DistributedNotificationCenter.default().postNotificationName(
         SharedSettings.changed, object: nil, userInfo: nil, deliverImmediately: true)
+
+    lines.append(git.map { "Git: \(tilde($0))" }
+        ?? "Git: none found, so no badges; install the Command Line Tools (xcode-select --install)")
 
     if missing {
         lines += ["", "No config file, so no folder gets badges. Create it, for example:", "",

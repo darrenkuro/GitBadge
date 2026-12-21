@@ -78,19 +78,8 @@ class GitBadgeSync: FIFinderSync {
         return URL(fileURLWithPath: "/Users/" + NSUserName())
     }()
 
-    // The toolchain's git: /usr/bin/git is an xcrun shim that refuses to run sandboxed.
-    private let gitURL: URL = {
-        let candidates = [
-            "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
-            "/Library/Developer/CommandLineTools/usr/bin/git",
-        ]
-        for path in candidates {
-            if FileManager.default.isExecutableFile(atPath: path) {
-                return URL(fileURLWithPath: path)
-            }
-        }
-        return URL(fileURLWithPath: "/usr/bin/git")
-    }()
+    // The toolchain's git, else the Homebrew or Nix one the app found; set by loadSettings.
+    private var gitURL = URL(fileURLWithPath: "/usr/bin/git")
 
     override init() {
         super.init()
@@ -266,11 +255,15 @@ class GitBadgeSync: FIFinderSync {
         let bookmarks = defaults?.dictionary(forKey: SharedSettings.bookmarks) as? [String: Data] ?? [:]
         let excludes = defaults?.stringArray(forKey: SharedSettings.excludes) ?? []
         let limit = defaults?.integer(forKey: SharedSettings.limit) ?? 0
+        let appGit = defaults?.string(forKey: SharedSettings.git).map { [$0] } ?? []
+        let git = findGit(in: toolchainGits + appGit,
+                          isExecutable: FileManager.default.isExecutableFile(atPath:)) ?? "/usr/bin/git"
         let newScope = Scope(includes: includes, excludes: excludes, home: realHome.path)
 
         updateGrants(includes, appBookmarks: bookmarks)
         let dropped = stateQueue.sync { () -> [String] in
             scope = newScope
+            gitURL = URL(fileURLWithPath: git)
             repoLimit = limit > 0 ? limit : defaultRepoLimit
             crowdedCache.removeAll()
             let dropped = statusCache.keys.filter { !newScope.covers($0) }
@@ -457,7 +450,7 @@ class GitBadgeSync: FIFinderSync {
     private func runGit(_ arguments: [String], in directory: String, config: [String] = [],
                         environment: [String: String], timeout: TimeInterval,
                         success: Set<Int32> = [0]) -> String? {
-        let output = run(gitURL, config.flatMap { ["-c", $0] } + arguments, in: directory,
+        let output = run(stateQueue.sync { gitURL }, config.flatMap { ["-c", $0] } + arguments, in: directory,
                          environment: environment, timeout: timeout, success: success)
         if output == nil {
             os_log("git %{public}@ failed or timed out in %{private}@", log: log, type: .error,

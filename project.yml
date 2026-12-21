@@ -56,6 +56,7 @@ targets:
     sources:
       - Tests
       - Extension/GitStatus.swift
+      - Shared/GitPath.swift
       - Shared/Scope.swift
     settings:
       base:

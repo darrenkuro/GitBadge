@@ -49,9 +49,11 @@ GitBadge/
 │   ├── GitBadgeExtension.entitlements
 │   └── Info.plist
 ├── Shared/
+│   ├── GitPath.swift              # Pure logic — where git is looked for
 │   ├── Scope.swift                # Pure logic — config parser, include/exclude matching, crowded folders
 │   └── SharedSettings.swift       # App-group keys the app writes and the extension reads
 ├── Tests/
+│   ├── GitPathTests.swift         # Unit tests for GitPath.swift
 │   ├── GitStatusTests.swift       # Unit tests for GitStatus.swift
 │   └── ScopeTests.swift           # Unit tests for Scope.swift
 └── project.yml                    # xcodegen project definition
@@ -62,7 +64,7 @@ GitBadge/
 ### Prerequisites
 
 - macOS 14.0+
-- Xcode (or Command Line Tools) with git
+- git: from Xcode or the Command Line Tools, else from Homebrew or Nix
 - [xcodegen](https://github.com/yonaskolb/XcodeGen)
 
 ### Build & Install
@@ -121,7 +123,7 @@ limit 50
 
 - Excludes always win, even over an include inside them. `node_modules`, `~/Library`, `~/.Trash` and `~/Downloads` are always excluded.
 - Without a config file nothing gets a badge; the app shows the path and an example.
-- The app is the only reader of the file. **Apply a change by running the app again**: `open -g -a GitBadge`. It checks the file, grants the extension access to each include, hands the settings over and shows a status window: the config path, includes with their repo counts, excludes, the limit, any errors (by line number; with an error nothing is applied and the previous settings stay) and crowded folders.
+- The app is the only reader of the file. **Apply a change by running the app again**: `open -g -a GitBadge`. It checks the file, grants the extension access to each include, hands the settings over and shows a status window: the config path, the git it found, includes with their repo counts, excludes, the limit, any errors (by line number; with an error nothing is applied and the previous settings stay) and crowded folders.
 - From a terminal, `/Applications/GitBadge.app/Contents/MacOS/GitBadge` applies the file and prints the same status instead of opening a window; it exits non-zero on a config error.
 
 ### Crowded Folders
@@ -163,9 +165,9 @@ The fix lives in git config, not in GitBadge: git picks a credential helper by U
 FinderSync extensions must run sandboxed. This creates several constraints:
 
 - **HOME redirect** — the sandbox maps `~/` to `~/Library/Containers/<bundle-id>/Data/`, so git can't find `~/.gitconfig`. The extension resolves the real home via `getpwuid()` and passes it as `HOME` to git.
-- **xcrun blocked** — `/usr/bin/git` is an xcrun shim that refuses to run in a sandbox. The extension uses the real git binary from the Xcode toolchain directly.
+- **xcrun blocked** — `/usr/bin/git` is an xcrun shim that refuses to run in a sandbox. The extension uses the real git binary from Xcode or the Command Line Tools directly. Without either, the app looks for git from Homebrew (`/opt/homebrew/bin`, `/usr/local/bin`) or Nix (the home-manager, user, nix-darwin and default profiles), resolves its links into the store and hands that path to the extension; after an upgrade or garbage collection removes it, run `open -g -a GitBadge` again.
 - **Folder access by bookmark** — the extension has no fixed folder in its entitlements. The host app (not sandboxed) makes a plain bookmark of each include and stores it in the shared app group (`$(DEVELOPMENT_TEAM).com.darrenkuro.GitBadge`); the extension resolves it, which grants read-write access to that folder (a fetch writes `.git`) and nothing outside it. The app makes the bookmarks again at each run and the extension renews its access from them, so if badges ever stop, run `open -g -a GitBadge`. The write boundary is the include itself: excluded folders inside it are kept out by GitBadge's checks, not by the sandbox, so narrower includes are safer.
-- **Entitlements** — extension: `app-sandbox`, `network.client` (for the fetch), the app group, and read-only `~/.gitconfig`, `~/.config/git/`, `~/.config/gh/` (the `gh` credential helper; its token comes from the keychain) and `/nix/store/` (where home-manager keeps git config and `gh`). Nothing under `~/.ssh` is readable. Host app: the app group only. A fetch that needs anything else fails quietly and the badge keeps the last known remote state.
+- **Entitlements** — extension: `app-sandbox`, `network.client` (for the fetch), the app group, and read-only `~/.gitconfig`, `~/.config/git/`, `~/.config/gh/` (the `gh` credential helper; its token comes from the keychain), `/nix/store/` (where home-manager keeps git config and `gh`), `/opt/homebrew/` and `/usr/local/` (a Homebrew git). Nothing under `~/.ssh` is readable. Host app: the app group only. A fetch that needs anything else fails quietly and the badge keeps the last known remote state.
 - **Read-only status** — `git status` runs with `GIT_OPTIONAL_LOCKS=0`, so a badge check never rewrites `.git/index` under a commit or rebase in a terminal.
 - **Repo config runs nothing** — git runs unasked in every covered repo, so settings in a repo's own config that make git start a program are overridden. Status: `-c core.fsmonitor=false`. Fetch: `-c core.hooksPath=/dev/null` (a fetch runs the `reference-transaction` hook), `-c core.alternateRefsCommand=true`, `--upload-pack=git-upload-pack` (`remote.<name>.uploadpack`), `--no-recurse-submodules`, the variables `GIT_ASKPASS` and `GIT_PROXY_COMMAND` (`core.askPass`, `core.gitProxy`), and `GIT_ALLOW_PROTOCOL=file:git:http:https` (no ssh, so no `core.sshCommand`; no `ext::` or remote helpers). The same keys in your global config are overridden too, except credential helpers: those from your global and system config are kept, those from the repo's config are dropped. Not covered: clean filters from `.gitattributes`, which git-lfs needs to compare files.
 
