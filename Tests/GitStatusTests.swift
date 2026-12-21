@@ -101,6 +101,37 @@ final class GitStatusTests: XCTestCase {
         XCTAssertFalse(fetchDue(last: nil, inFlight: true, forced: true))
     }
 
+    // ── Credential helpers ──────────────────────────────────────────────
+
+    func testRepoHelpersAreDropped() {
+        let output = "unknown\0credential.helper\nosxkeychain\0"
+            + "global\0credential.https://github.com.helper\n\0"
+            + "global\0credential.https://github.com.helper\n!gh auth git-credential\0"
+            + "local\0credential.helper\n!evil\0"
+            + "worktree\0credential.https://github.com.helper\n!evil\0"
+        XCTAssertEqual(credentialHelperOverrides(showScopeOutput: output), [
+            "credential.helper=",
+            "credential.helper=osxkeychain",
+            "credential.https://github.com.helper=",
+            "credential.https://github.com.helper=!gh auth git-credential",
+        ])
+    }
+
+    func testNoHelpersOnlyClears() {
+        XCTAssertEqual(credentialHelperOverrides(showScopeOutput: ""), ["credential.helper="])
+    }
+
+    func testValueWithEqualsAndNewlineIsKept() {
+        let output = "global\0credential.helper\n!f() { a=1; }; f\nx\0"
+        XCTAssertEqual(credentialHelperOverrides(showScopeOutput: output),
+                       ["credential.helper=", "credential.helper=!f() { a=1; }; f\nx"])
+    }
+
+    func testKeyWithoutValueStaysBare() {
+        XCTAssertEqual(credentialHelperOverrides(showScopeOutput: "global\0credential.helper\0"),
+                       ["credential.helper=", "credential.helper"])
+    }
+
     // ── Process runner ──────────────────────────────────────────────────
 
     func testRunReturnsStdout() {

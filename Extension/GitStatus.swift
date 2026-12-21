@@ -68,6 +68,24 @@ func shouldFetch(lastFetch: Date?, inFlight: Bool, forced: Bool,
     return now.timeIntervalSince(lastFetch) >= minInterval
 }
 
+// Builds `-c` values that drop credential helpers set in the repo's own config
+// and keep all others, in order. Input: `git config --show-scope -z
+// --get-regexp` output, one "scope NUL key LF value NUL" record per entry.
+// The leading empty helper clears the list git has read from its config files.
+func credentialHelperOverrides(showScopeOutput output: String) -> [String] {
+    let fields = output.split(separator: "\0", omittingEmptySubsequences: false)
+    var overrides = ["credential.helper="]
+
+    for index in stride(from: 0, to: fields.count - 1, by: 2)
+    where fields[index] != "local" && fields[index] != "worktree" {
+        let entry = fields[index + 1].split(separator: "\n", maxSplits: 1,
+                                            omittingEmptySubsequences: false)
+        // A key without a value is a boolean true, passed on as a bare key.
+        overrides.append(entry.count == 2 ? "\(entry[0])=\(entry[1])" : String(entry[0]))
+    }
+    return overrides
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // MARK: - Process Runner
 // ─────────────────────────────────────────────────────────────────────────────

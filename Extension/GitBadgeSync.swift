@@ -209,7 +209,9 @@ class GitBadgeSync: FIFinderSync {
     // Badge rules: see GitStatus.swift.
     @discardableResult
     private func updateBadge(for url: URL) -> String? {
+        // core.fsmonitor in a repo's config would make status run a program.
         let status = runGit(["status", "--porcelain=v2", "--branch"], in: url.path,
+                            config: ["core.fsmonitor=false"],
                             environment: statusEnvironment, timeout: 10)
         // No result means git could not run: an empty identifier removes the badge.
         let identifier = status.map(badge(forPorcelainV2:))?.rawValue ?? ""
@@ -241,11 +243,25 @@ class GitBadgeSync: FIFinderSync {
 
         fetchQueue.addOperation { [weak self] in
             guard let self else { return }
-            let fetched = self.runGit(["fetch", "--quiet"], in: path,
+            // Neither hooks, a repo's upload-pack command nor its submodules run.
+            let fetched = self.runGit(["fetch", "--quiet", "--no-recurse-submodules",
+                                       "--upload-pack=git-upload-pack"], in: path,
+                                      config: self.fetchConfig(in: path),
                                       environment: self.fetchEnvironment, timeout: 15) != nil
             self.stateQueue.sync { _ = self.fetchInFlight.remove(path) }
             if fetched { self.updateBadge(for: url) }
         }
+    }
+
+    // Config for a fetch that runs no program named in the repo's own config:
+    // no hooks or alternate-refs command, and only credential helpers from the
+    // user's and system config.
+    private func fetchConfig(in path: String) -> [String] {
+        let helpers = runGit(["config", "--show-scope", "-z",
+                              "--get-regexp", #"^credential\..*helper$"#],
+                             in: path, environment: statusEnvironment, timeout: 10)
+        return ["core.hooksPath=/dev/null", "core.alternateRefsCommand=true"]
+            + credentialHelperOverrides(showScopeOutput: helpers ?? "")
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -257,21 +273,27 @@ class GitBadgeSync: FIFinderSync {
         ["HOME": realHome.path, "GIT_OPTIONAL_LOCKS": "0"]
     }
 
-    // A fetch must never prompt: no terminal prompt, ssh in batch mode.
+    // A fetch must never prompt: no terminal prompt, ssh in batch mode. The
+    // variables also override a repo's core.sshCommand, core.askPass and
+    // core.gitProxy, and allow only the built-in transports (no ext::).
     private var fetchEnvironment: [String: String] {
         var environment = [
             "HOME": realHome.path,
             "GIT_TERMINAL_PROMPT": "0",
             "GIT_SSH_COMMAND": "/usr/bin/ssh -oBatchMode=yes -oConnectTimeout=5",
+            "GIT_ASKPASS": "",
+            "GIT_PROXY_COMMAND": "",
+            "GIT_ALLOW_PROTOCOL": "file:git:http:https:ssh",
         ]
         // The launchd ssh-agent socket, when this process was given one.
         environment["SSH_AUTH_SOCK"] = ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"]
         return environment
     }
 
-    private func runGit(_ arguments: [String], in directory: String,
+    // Each config entry is passed as `-c key=value`, ahead of the subcommand.
+    private func runGit(_ arguments: [String], in directory: String, config: [String] = [],
                         environment: [String: String], timeout: TimeInterval) -> String? {
-        let output = run(gitURL, arguments, in: directory,
+        let output = run(gitURL, config.flatMap { ["-c", $0] } + arguments, in: directory,
                          environment: environment, timeout: timeout)
         if output == nil {
             os_log("git %{public}@ failed or timed out in %{private}@", log: log, type: .error,
