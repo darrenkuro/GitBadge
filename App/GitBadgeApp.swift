@@ -4,41 +4,81 @@ import SwiftUI
 // Host App
 // ─────────────────────────────────────────────────────────────────────────────
 //
-// FinderSync extensions MUST live inside a host app. This is that host app.
-// It exists primarily as a container — the real work happens in the extension.
-//
-// The app just shows instructions for enabling the extension, since macOS
-// requires the user to manually enable Finder extensions in System Settings.
+// Applies the config file for the extension at each launch and shows the result,
+// with how to enable the extension. From a terminal it prints the result instead.
 // ─────────────────────────────────────────────────────────────────────────────
 
 @main
 struct GitBadgeApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+
+    init() {
+        if isatty(STDOUT_FILENO) != 0 {
+            let result = applyConfig()
+            print(result.report)
+            exit(result.ok ? 0 : 1)
+        }
+    }
+
     var body: some Scene {
         Window("GitBadge", id: "main") {
-            ContentView()
-                .frame(width: 400, height: 200)
+            ContentView(status: delegate.status)
         }
         .windowResizability(.contentSize)
     }
 }
 
+// Applies the config at launch and each time the app is opened again.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let status = Status()
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        status.apply()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        status.apply()
+        return true
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+}
+
+@Observable
+final class Status {
+    var report = "Applying \(configPath)…"
+
+    // The folder scan can take seconds, so it runs off the main thread.
+    func apply() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let report = applyConfig().report
+            DispatchQueue.main.async { self.report = report }
+        }
+    }
+}
+
 struct ContentView: View {
+    let status: Status
+
     var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 48))
-                .foregroundStyle(.green)
+        VStack(alignment: .leading, spacing: 12) {
+            ScrollView {
+                Text(status.report)
+                    .font(.system(.callout, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
-            Text("GitBadge Extension Installed")
-                .font(.title2)
-                .fontWeight(.semibold)
+            Divider()
 
-            Text("Enable the extension in:")
+            Text("After editing the config, apply it with: open -g -a GitBadge")
+                .font(.callout)
                 .foregroundStyle(.secondary)
 
-            Text("System Settings → General → Login Items & Extensions → Extensions → GitBadge ⓘ → File Provider")
+            Text("Enable the extension in System Settings → General → Login Items & Extensions → Extensions → GitBadge ⓘ → File Provider")
                 .font(.callout)
-                .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
 
             Button("Open Login Items & Extensions") {
@@ -48,6 +88,7 @@ struct ContentView: View {
                 )
             }
         }
-        .padding(32)
+        .padding(20)
+        .frame(width: 560, height: 380)
     }
 }
