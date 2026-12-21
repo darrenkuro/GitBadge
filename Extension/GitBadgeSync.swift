@@ -322,37 +322,24 @@ class GitBadgeSync: FIFinderSync {
         })
     }
 
-    // Keeps each include accessible: through this extension's own security-scoped
-    // bookmark, else the app's plain bookmark, which then becomes an own one.
+    // Keeps each include accessible through the app's plain bookmark. A security-scoped
+    // bookmark made from it here resolved without access in a new process, so none is kept.
     private func updateGrants(_ includes: [String], appBookmarks: [String: Data]) {
-        var own = UserDefaults.standard.dictionary(forKey: "grants") as? [String: Data] ?? [:]
         for (path, url) in grants where !includes.contains(path) {
             url.stopAccessingSecurityScopedResource()
             grants.removeValue(forKey: path)
         }
-        own = own.filter { includes.contains($0.key) }
-
         for path in includes where grants[path] == nil {
-            if let url = access(own[path], options: .withSecurityScope) {
-                grants[path] = url
-            } else if let url = access(appBookmarks[path], options: []) {
-                grants[path] = url
-                own[path] = try? url.bookmarkData(options: .withSecurityScope)
-            } else {
+            var stale = false
+            guard let bookmark = appBookmarks[path],
+                  let url = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale),
+                  url.startAccessingSecurityScopedResource() else {
                 os_log("No access to %{private}@; open GitBadge to renew it", log: log,
                        type: .error, path)
+                continue
             }
+            grants[path] = url
         }
-        UserDefaults.standard.set(own, forKey: "grants")
-    }
-
-    private func access(_ bookmark: Data?, options: URL.BookmarkResolutionOptions) -> URL? {
-        guard let bookmark else { return nil }
-        var stale = false
-        guard let url = try? URL(resolvingBookmarkData: bookmark, options: options,
-                                 bookmarkDataIsStale: &stale),
-              url.startAccessingSecurityScopedResource() else { return nil }
-        return url
     }
 
     // ─────────────────────────────────────────────────────────────────────
