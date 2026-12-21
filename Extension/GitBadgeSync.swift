@@ -25,7 +25,20 @@ class GitBadgeSync: FIFinderSync {
     // Cache git status to avoid re-running git commands for folders
     // that haven't changed. Key = folder path, Value = badge identifier.
     private var statusCache: [String: String] = [:]
-    private let cacheQueue = DispatchQueue(label: "com.darrenkuro.GitBadge.cacheQueue")
+
+    // Repos with a status run in progress, so a repeated request starts no second one.
+    private var inFlight: Set<String> = []
+
+    // Serial queue guarding statusCache and inFlight.
+    private let stateQueue = DispatchQueue(label: "com.darrenkuro.GitBadge.stateQueue")
+
+    // Runs at most 4 git processes at a time.
+    private let gitQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 4
+        queue.qualityOfService = .utility
+        return queue
+    }()
 
     // Real home directory — sandbox redirects HOME to the container.
     private let realHomePath = String(cString: getpwuid(getuid())!.pointee.pw_dir)
@@ -106,19 +119,26 @@ class GitBadgeSync: FIFinderSync {
         }
 
         // Check cache first
-        let cached = cacheQueue.sync { statusCache[url.path] }
+        let path = url.path
+        let cached = stateQueue.sync { statusCache[path] }
         if let cached {
             FIFinderSyncController.default().setBadgeIdentifier(cached, for: url)
             return
         }
 
+        // Skip if a status run for this repo is already in flight.
+        guard stateQueue.sync(execute: { inFlight.insert(path).inserted }) else { return }
+
         // Run git status on a background thread to avoid blocking Finder.
-        DispatchQueue.global(qos: .utility).async { [weak self] in
+        gitQueue.addOperation { [weak self] in
             guard let self else { return }
             // No result means git could not run: an empty identifier removes the badge.
             let badge = self.checkGitStatus(at: url)?.rawValue ?? ""
             os_log("Badge for %{public}@: %{public}@", log: log, url.lastPathComponent, badge)
-            self.cacheQueue.sync { self.statusCache[url.path] = badge }
+            self.stateQueue.sync {
+                self.statusCache[path] = badge
+                self.inFlight.remove(path)
+            }
             FIFinderSyncController.default().setBadgeIdentifier(badge, for: url)
         }
     }
@@ -129,7 +149,7 @@ class GitBadgeSync: FIFinderSync {
 
     // ObjC name: beginObservingDirectoryAtURL:
     override func beginObservingDirectory(at url: URL) {
-        cacheQueue.sync { statusCache.removeAll() }
+        stateQueue.sync { statusCache.removeAll() }
     }
 
     // ─────────────────────────────────────────────────────────────────────
@@ -155,7 +175,7 @@ class GitBadgeSync: FIFinderSync {
     @objc private func refreshStatus(_ sender: AnyObject?) {
         guard let items = FIFinderSyncController.default().selectedItemURLs() else { return }
         for url in items {
-            cacheQueue.sync { _ = statusCache.removeValue(forKey: url.path) }
+            stateQueue.sync { _ = statusCache.removeValue(forKey: url.path) }
             requestBadgeIdentifier(for: url)
         }
     }
