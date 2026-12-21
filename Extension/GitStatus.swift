@@ -46,3 +46,42 @@ func badge(forPorcelainV2 output: String) -> Badge {
 
     return .clean
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MARK: - Process Runner
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Runs an executable and returns its stdout. Returns nil if it could not
+// start, exited non-zero, or was terminated after `timeout` seconds.
+func run(_ executable: URL, _ arguments: [String], in directory: String,
+         environment: [String: String], timeout: TimeInterval) -> String? {
+    let process = Process()
+    let pipe = Pipe()
+
+    process.executableURL = executable
+    process.arguments = arguments
+    process.currentDirectoryURL = URL(fileURLWithPath: directory)
+    process.environment = environment
+    process.standardOutput = pipe
+    // Only stdout is read: an unread stderr pipe could fill up and block git.
+    process.standardError = FileHandle.nullDevice
+    process.standardInput = FileHandle.nullDevice
+
+    do {
+        try process.run()
+    } catch {
+        return nil
+    }
+
+    let kill = DispatchWorkItem { process.terminate() }
+    DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: kill)
+
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    kill.cancel()
+
+    guard process.terminationReason == .exit, process.terminationStatus == 0 else {
+        return nil
+    }
+    return String(data: data, encoding: .utf8)
+}

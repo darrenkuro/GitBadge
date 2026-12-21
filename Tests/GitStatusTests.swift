@@ -58,4 +58,31 @@ final class GitStatusTests: XCTestCase {
     func testEmptyOutputIsNoRemote() {
         XCTAssertEqual(badge(forPorcelainV2: ""), .noremote)
     }
+
+    // ── Process runner ──────────────────────────────────────────────────
+
+    func testRunReturnsStdout() {
+        XCTAssertEqual(runTool("/bin/echo", ["hi"]), "hi\n")
+    }
+
+    func testRunNonZeroExitIsNil() {
+        XCTAssertNil(runTool("/usr/bin/false"))
+    }
+
+    func testRunTimeoutIsNil() {
+        let start = Date()
+        XCTAssertNil(runTool("/bin/sleep", ["5"], timeout: 0.2))
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+    }
+
+    func testRunMissingExecutableIsNil() {
+        XCTAssertNil(runTool("/nonexistent/tool"))
+    }
+}
+
+// At file scope: inside an XCTestCase, `run` resolves to XCTestCase.run().
+private func runTool(_ path: String, _ arguments: [String] = [],
+                     timeout: TimeInterval = 5) -> String? {
+    run(URL(fileURLWithPath: path), arguments, in: NSTemporaryDirectory(),
+        environment: [:], timeout: timeout)
 }

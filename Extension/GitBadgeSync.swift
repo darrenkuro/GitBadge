@@ -171,33 +171,15 @@ class GitBadgeSync: FIFinderSync {
             .map(badge(forPorcelainV2:))
     }
 
+    // GIT_OPTIONAL_LOCKS=0 keeps status from rewriting .git/index under a lock.
     private func runGit(_ arguments: [String], in directory: String) -> String? {
-        let process = Process()
-        let pipe = Pipe()
-
-        process.executableURL = gitURL
-        process.arguments = arguments
-        process.currentDirectoryURL = URL(fileURLWithPath: directory)
-        process.environment = ["HOME": realHomePath]
-        let errPipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = errPipe
-
-        do {
-            try process.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            guard process.terminationStatus == 0 else {
-                let errMsg = String(data: errData, encoding: .utf8) ?? ""
-                os_log("git %{public}@ in %{public}@ exited %d: %{public}@", log: log,
-                       arguments.joined(separator: " "), directory, process.terminationStatus, errMsg)
-                return nil
-            }
-            return String(data: data, encoding: .utf8)
-        } catch {
-            os_log("git launch failed: %{public}@", log: log, error.localizedDescription)
-            return nil
+        let output = run(gitURL, arguments, in: directory,
+                         environment: ["HOME": realHomePath, "GIT_OPTIONAL_LOCKS": "0"],
+                         timeout: 10)
+        if output == nil {
+            os_log("git %{public}@ in %{public}@ failed or timed out", log: log,
+                   arguments.joined(separator: " "), directory)
         }
+        return output
     }
 }
