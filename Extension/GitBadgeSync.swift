@@ -291,12 +291,14 @@ class GitBadgeSync: FIFinderSync {
     }
 
     // Opens each include through the app's plain bookmark (an own scoped one lost access).
+    // Every apply renews every grant, so access gone stale comes back without a restart;
+    // the old grant is released only once the new one works.
     private func updateGrants(_ includes: [String], appBookmarks: [String: Data]) {
         for (path, url) in grants where !includes.contains(path) {
             url.stopAccessingSecurityScopedResource()
             grants.removeValue(forKey: path)
         }
-        for path in includes where grants[path] == nil {
+        for path in includes {
             var stale = false
             guard let bookmark = appBookmarks[path],
                   let url = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale),
@@ -305,6 +307,7 @@ class GitBadgeSync: FIFinderSync {
                        type: .error, path)
                 continue
             }
+            grants[path]?.stopAccessingSecurityScopedResource()
             grants[path] = url
         }
     }
