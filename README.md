@@ -140,6 +140,13 @@ GitBadge fetches over HTTPS only and authenticates through the credential helper
 
 **GitHub SSH remotes** (`git@github.com:…`, `ssh://git@github.com/…`) are fetched over HTTPS: the fetch passes `-c url.https://github.com/.insteadOf=git@github.com:` (and the same for `ssh://git@github.com/`), so your HTTPS credential helpers apply to them too. SSH remotes on other hosts are not fetched and keep their local badge. Pushes and your own fetches are unaffected.
 
+A global rule the other way, `url."git@github.com:".insteadOf https://github.com/`, sends every GitHub fetch to ssh, which GitBadge refuses, so those repos keep their local badge. To push over ssh while fetching over HTTPS, use `pushInsteadOf` instead:
+
+```ini
+[url "git@github.com:"]
+    pushInsteadOf = https://github.com/
+```
+
 **HTTPS with the GitHub CLI** — `gh auth git-credential` answers only for gh's *active* account. With two accounts, repos that only the inactive one can reach fail to fetch and keep their local badge: that is the fallback, not an error.
 
 The fix lives in git config, not in GitBadge: git picks a credential helper by URL prefix, so an org-specific helper can hand out a named account's token. In `~/.gitconfig`:
