@@ -11,6 +11,10 @@
 - [ ] The apply-time scan stops at 50,000 folders: `42tirana/resources/data/exams` alone has ~55,000, so without that exclude crowded folders past it go unreported (2026-12-21)
 - [ ] A global `url.<ssh>.insteadOf=https://github.com/` would send GitHub fetches back to ssh, which the extension refuses; document or override if anyone uses it (2026-12-21)
 - [ ] CI floats on `macos-latest` and an unpinned `brew install xcodegen`; pin if it breaks (2026-12-21)
+- [ ] Finder did not relaunch the extension within about two minutes of it being killed; `pluginkit -e ignore -i com.darrenkuro.GitBadge.Extension && pluginkit -e use -i com.darrenkuro.GitBadge.Extension` brought it back in a second. Find out when Finder relaunches it, and put the command in the README if badges can stay gone (2026-12-21)
+- [ ] `updateGrants` keeps a folder's access by path for the life of the process: if it goes stale, applying the config again does not renew it, only an extension restart does (2026-12-21)
+- [ ] The app's repo count skips hidden folders (`subfolders` uses `.skipsHiddenFiles`), but the extension badges a repo inside one when Finder shows it, so the count can be low (2026-12-21)
+- [ ] `parseConfig` cuts a line at ` #`, so a path containing ` #` loses its end; allow quoting or only treat `#` at line start as a comment (2026-12-21)
 
 ## Future: Custom Badge Icons
 - Current SF Symbols render as tiny colored blobs at badge size (~16px)
