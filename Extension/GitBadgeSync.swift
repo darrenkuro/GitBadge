@@ -182,10 +182,6 @@ class GitBadgeSync: FIFinderSync {
             return "dirty"
         }
 
-        // Fetch latest remote refs so ahead/behind is accurate.
-        // Ignore failure (offline, no remote, etc.)
-        _ = runGit(["fetch", "--quiet"], in: path)
-
         // Check ahead/behind: git rev-list --left-right --count @{u}...HEAD
         // Output: "3\t1" = 3 behind, 1 ahead
         // Fails if no upstream → "noremote"
