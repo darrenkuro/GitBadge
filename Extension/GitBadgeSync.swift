@@ -445,12 +445,14 @@ class GitBadgeSync: FIFinderSync {
 
     // Config for a fetch that runs no program named in the repo's own config:
     // no hooks or alternate-refs command, and only credential helpers from the
-    // user's and system config.
+    // user's and system config. GitHub SSH remotes are fetched over HTTPS.
     private func fetchConfig(in path: String) -> [String] {
         let helpers = runGit(["config", "--show-scope", "-z",
                               "--get-regexp", #"^credential\..*helper$"#],
                              in: path, environment: statusEnvironment, timeout: 10)
-        return ["core.hooksPath=/dev/null", "core.alternateRefsCommand=true"]
+        return ["core.hooksPath=/dev/null", "core.alternateRefsCommand=true",
+                "url.https://github.com/.insteadOf=git@github.com:",
+                "url.https://github.com/.insteadOf=ssh://git@github.com/"]
             + credentialHelperOverrides(showScopeOutput: helpers ?? "")
     }
 
@@ -463,21 +465,17 @@ class GitBadgeSync: FIFinderSync {
         ["HOME": realHome.path, "GIT_OPTIONAL_LOCKS": "0"]
     }
 
-    // A fetch must never prompt: no terminal prompt, ssh in batch mode. The
-    // variables also override a repo's core.sshCommand, core.askPass and
-    // core.gitProxy, and allow only the built-in transports (no ext::).
+    // A fetch must never prompt. The variables also override a repo's
+    // core.askPass and core.gitProxy, and allow only the built-in transports
+    // other than ssh (no ext::, so no core.sshCommand either).
     private var fetchEnvironment: [String: String] {
-        var environment = [
+        [
             "HOME": realHome.path,
             "GIT_TERMINAL_PROMPT": "0",
-            "GIT_SSH_COMMAND": "/usr/bin/ssh -oBatchMode=yes -oConnectTimeout=5",
             "GIT_ASKPASS": "",
             "GIT_PROXY_COMMAND": "",
-            "GIT_ALLOW_PROTOCOL": "file:git:http:https:ssh",
+            "GIT_ALLOW_PROTOCOL": "file:git:http:https",
         ]
-        // The launchd ssh-agent socket, when this process was given one.
-        environment["SSH_AUTH_SOCK"] = ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"]
-        return environment
     }
 
     // Each config entry is passed as `-c key=value`, ahead of the subcommand.
