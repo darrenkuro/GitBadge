@@ -71,7 +71,8 @@ func applyConfig() -> (report: String, ok: Bool) {
         }
         let report = scanRepos(under: include, scope: scope, limit: config.limit,
                                deadline: Date().addingTimeInterval(5))
-        lines.append("Include: \(tilde(include)) (\(report.repos)\(report.truncated ? "+" : "") repos)")
+        let count = report.truncated ? "\(report.repos)+ repos, scan stopped early" : "\(report.repos) repos"
+        lines.append("Include: \(tilde(include)) (\(count))")
         crowded.merge(report.crowded) { first, _ in first }
     }
     lines += excludes.map { "Exclude: \(isPathEntry($0) ? tilde($0) : $0)" }
