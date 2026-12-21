@@ -1,5 +1,7 @@
 import Foundation
 
+// Pure logic shared by the app, the extension and the unit tests.
+
 // ─────────────────────────────────────────────────────────────────────────────
 // MARK: - Config File
 // ─────────────────────────────────────────────────────────────────────────────

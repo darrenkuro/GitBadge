@@ -8,31 +8,13 @@ private let log = OSLog(subsystem: "com.darrenkuro.GitBadge.Extension", category
 // MARK: - FinderSync Extension
 // ─────────────────────────────────────────────────────────────────────────────
 //
-// This is loaded by Finder itself — not by our host app. Finder creates an
-// instance when it starts and calls our methods as the user navigates.
-//
-// FIFinderSync is a class that adopts the FIFinderSync protocol.
-// The protocol methods are optional — we implement the ones we need.
-// They use ObjC-style naming (requestBadgeIdentifierForURL: etc.)
-//
-// Our strategy: in requestBadgeIdentifier, check if the URL has a .git
-// subdirectory. If not, skip it (no badge). If yes, check git status.
-// This means we only run git commands on actual repo roots.
-//
-// The badge comes from local refs and never waits on the network. A
-// throttled background fetch then updates it; if the fetch fails, the
-// badge from the last known remote state stays.
-//
-// Finder asks again only when it redisplays an item, so badges already shown
-// are kept current by file events (local status) and a timer (fetch).
+// Loaded by Finder. Badges each repo root in the included folders from its local
+// status at once, then keeps it current with file events and a throttled fetch.
 // ─────────────────────────────────────────────────────────────────────────────
 
 class GitBadgeSync: FIFinderSync {
 
-    // Cache git status so a badge shows at once. Key = folder path,
-    // Value = badge identifier, when it was computed, and whether the branch
-    // has an upstream. An entry older than maxAge is still shown, then
-    // refreshed in the background.
+    // Last badge per repo path; one older than maxAge is shown, then refreshed.
     private var statusCache: [String: (badge: String, at: Date, upstream: Bool)] = [:]
     private let maxAge: TimeInterval = 5
 
@@ -42,7 +24,7 @@ class GitBadgeSync: FIFinderSync {
     // Repos whose files changed during their status run: each runs once more.
     private var pending: Set<String> = []
 
-    // Serial queue guarding statusCache, inFlight and pending.
+    // Serial queue guarding every mutable property except grants.
     private let stateQueue = DispatchQueue(label: "com.darrenkuro.GitBadge.stateQueue")
 
     // Runs at most 4 git status processes at a time.
@@ -53,19 +35,17 @@ class GitBadgeSync: FIFinderSync {
         return queue
     }()
 
-    // Repos being fetched and when each was last tried, guarded by stateQueue.
-    // A failed try counts too, so a broken remote is not retried in a loop.
+    // Repos being fetched and when each was last tried; a failed try counts too.
     private var fetchInFlight: Set<String> = []
     private var lastFetch: [String: Date] = [:]
 
-    // At most one fetch per repo in this interval, so opening a folder is
-    // not a network call per repo. "Refresh Git Status" ignores it.
+    // At most one fetch per repo in this interval; "Refresh Git Status" ignores it.
     private let fetchInterval: TimeInterval = 5 * 60
 
-    // At most 60 fetch starts per 5 minutes across all repos, guarded by stateQueue.
+    // At most 60 fetch starts per 5 minutes across all repos.
     private var fetchBudget = FetchBudget(max: 60, window: 5 * 60)
 
-    // Whether each parent folder is crowded, recounted after a minute; guarded by stateQueue.
+    // Whether each parent folder is crowded, recounted after a minute.
     private var crowdedCache: [String: (crowded: Bool, at: Date)] = [:]
     private var repoLimit = defaultRepoLimit
 
@@ -77,24 +57,20 @@ class GitBadgeSync: FIFinderSync {
         return queue
     }()
 
-    // Offers every badged repo a fetch each tick; fetchInterval still applies,
-    // so each repo is fetched within a tick of its interval running out.
+    // Offers every badged repo a fetch each tick; fetchInterval still applies.
     private let fetchTick: TimeInterval = 60
     private var fetchTimer: DispatchSourceTimer?
 
-    // Reports file changes in the included folders, so badges already shown
-    // follow local edits without Finder asking again.
+    // File changes in the included folders, so shown badges follow local edits.
     private var eventStream: FSEventStreamRef?
 
-    // Folders that get badges, from the app's settings; guarded by stateQueue.
+    // Folders that get badges, from the app's settings.
     private var scope = Scope(includes: [], excludes: [], home: "/")
 
     // Included folders this process can access, by path; main thread only.
     private var grants: [String: URL] = [:]
 
-    // Real home directory — sandbox redirects HOME to the container, and
-    // FileManager.homeDirectoryForCurrentUser returns the container path,
-    // so we resolve it via passwd.
+    // The real home: in the sandbox, HOME and FileManager point at the container.
     private let realHome: URL = {
         if let entry = getpwuid(getuid()), let dir = entry.pointee.pw_dir {
             return URL(fileURLWithPath: String(cString: dir))
@@ -102,8 +78,7 @@ class GitBadgeSync: FIFinderSync {
         return URL(fileURLWithPath: "/Users/" + NSUserName())
     }()
 
-    // /usr/bin/git is an xcrun shim that refuses to run in sandbox.
-    // Use the real git binary from Xcode or Command Line Tools directly.
+    // The toolchain's git: /usr/bin/git is an xcrun shim that refuses to run sandboxed.
     private let gitURL: URL = {
         let candidates = [
             "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
@@ -167,8 +142,7 @@ class GitBadgeSync: FIFinderSync {
     // MARK: - Badge Request (protocol method)
     // ─────────────────────────────────────────────────────────────────────
 
-    // Called by Finder for each visible item. This is the hot path.
-    // ObjC name: requestBadgeIdentifierForURL:
+    // Called by Finder for each visible item: the hot path.
     override func requestBadgeIdentifier(for url: URL) {
         requestBadge(for: url, forceFetch: false)
     }
@@ -210,7 +184,6 @@ class GitBadgeSync: FIFinderSync {
     // MARK: - Context Menu (protocol method)
     // ─────────────────────────────────────────────────────────────────────
 
-    // ObjC name: menuForMenuKind:
     override func menu(for menuKind: FIMenuKind) -> NSMenu {
         let menu = NSMenu(title: "GitBadge")
 
@@ -238,9 +211,7 @@ class GitBadgeSync: FIFinderSync {
     // MARK: - Git Status Check
     // ─────────────────────────────────────────────────────────────────────
 
-    // Runs one local git status, then caches and shows its badge. Called on
-    // background threads. Returns the raw output, nil when git could not run.
-    // Badge rules: see GitStatus.swift.
+    // Runs one local status, caches and shows its badge; nil when git could not run.
     @discardableResult
     private func updateBadge(for url: URL) -> String? {
         // core.fsmonitor in a repo's config would make status run a program.
@@ -264,8 +235,7 @@ class GitBadgeSync: FIFinderSync {
         if again { refreshLocal(path) }
     }
 
-    // Re-runs the local status of a badged repo, never fetching. If a run is
-    // in flight, the repo is marked pending instead.
+    // Re-runs a badged repo's local status, never fetching; marks it pending if in flight.
     private func refreshLocal(_ path: String) {
         guard FileManager.default.fileExists(atPath: path + "/.git") else {
             stateQueue.sync { _ = statusCache.removeValue(forKey: path) }
@@ -320,8 +290,7 @@ class GitBadgeSync: FIFinderSync {
         })
     }
 
-    // Keeps each include accessible through the app's plain bookmark. A security-scoped
-    // bookmark made from it here resolved without access in a new process, so none is kept.
+    // Opens each include through the app's plain bookmark (an own scoped one lost access).
     private func updateGrants(_ includes: [String], appBookmarks: [String: Data]) {
         for (path, url) in grants where !includes.contains(path) {
             url.stopAccessingSecurityScopedResource()
@@ -344,9 +313,7 @@ class GitBadgeSync: FIFinderSync {
     // MARK: - File Events
     // ─────────────────────────────────────────────────────────────────────
 
-    // One stream over all includes, 2 s latency, replacing any earlier one. A
-    // status run writes nothing, so it causes no event of its own; a fetch
-    // causes at most one more status run, never another fetch.
+    // One stream over all includes, 2 s latency; status runs write nothing, so no loop.
     private func startEventStream(over folders: [String], excluding excludes: [String]) {
         if let eventStream {
             FSEventStreamStop(eventStream)
@@ -409,10 +376,7 @@ class GitBadgeSync: FIFinderSync {
         fetchTimer = timer
     }
 
-    // Fetches the repo off the badge path if it is outside a crowded folder,
-    // shouldFetch allows it and the budget has room, then re-runs the local
-    // status. On any failure (offline, no credentials, timeout) the badge from
-    // the local refs stays.
+    // Fetches off the badge path when allowed, then re-runs the status; a failure keeps the badge.
     private func fetchInBackground(_ url: URL, forced: Bool) {
         let path = url.path
         guard !inCrowdedFolder(path) else { return }
@@ -441,8 +405,7 @@ class GitBadgeSync: FIFinderSync {
         }
     }
 
-    // Counts the repos next to this one at most once a minute per folder, so a
-    // clone dump that appears later is never fetched.
+    // Recounts the repos beside this one at most once a minute, so a later clone dump is safe.
     private func inCrowdedFolder(_ path: String) -> Bool {
         let parent = (path as NSString).deletingLastPathComponent
         let now = Date()
@@ -455,9 +418,7 @@ class GitBadgeSync: FIFinderSync {
         return crowded
     }
 
-    // Config for a fetch that runs no program named in the repo's own config:
-    // no hooks or alternate-refs command, and only credential helpers from the
-    // user's and system config. GitHub SSH remotes are fetched over HTTPS.
+    // Runs no program from the repo's config, keeps global helpers, fetches GitHub SSH over HTTPS.
     private func fetchConfig(in path: String) -> [String] {
         let helpers = runGit(["config", "--show-scope", "-z",
                               "--get-regexp", #"^credential\..*helper$"#],
@@ -477,9 +438,7 @@ class GitBadgeSync: FIFinderSync {
         ["HOME": realHome.path, "GIT_OPTIONAL_LOCKS": "0"]
     }
 
-    // A fetch must never prompt. The variables also override a repo's
-    // core.askPass and core.gitProxy, and allow only the built-in transports
-    // other than ssh (no ext::, so no core.sshCommand either).
+    // Never prompts, overrides core.askPass and core.gitProxy, allows no ssh or ext:: transport.
     private var fetchEnvironment: [String: String] {
         [
             "HOME": realHome.path,

@@ -1,13 +1,12 @@
 import Foundation
 
+// Pure logic with no Finder dependency, so the unit tests compile this file directly.
+
 // ─────────────────────────────────────────────────────────────────────────────
 // MARK: - Badge State
 // ─────────────────────────────────────────────────────────────────────────────
-//
-// Pure logic with no Finder dependency, so the unit tests compile this file
-// directly. The raw values are the badge identifiers registered with Finder.
-// ─────────────────────────────────────────────────────────────────────────────
 
+// The raw values are the badge identifiers registered with Finder.
 enum Badge: String, CaseIterable {
     case clean, push, pull, dirty, diverged, noremote
 }

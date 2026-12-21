@@ -1,12 +1,6 @@
 import SwiftUI
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Host App
-// ─────────────────────────────────────────────────────────────────────────────
-//
-// Applies the config file for the extension at each launch and shows the result,
-// with how to enable the extension. From a terminal it prints the result instead.
-// ─────────────────────────────────────────────────────────────────────────────
+// Host app: applies the config file at each launch and shows, or from a terminal prints, the result.
 
 @main
 struct GitBadgeApp: App {
