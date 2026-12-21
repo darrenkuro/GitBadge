@@ -1,13 +1,16 @@
 # GitBadge — todo
 
-## Hardening follow-ups
-- [ ] Load the SSH key into ssh-agent, then drop `/.ssh/id_rsa` from the extension entitlements — needs Darren: ssh config change (2026-12-21)
-- [ ] Runtime folder picker instead of the build-time `watchedFolder` constant (2026-12-21)
+## Follow-ups
 - [ ] Look up git from Homebrew or Nix when Xcode and the Command Line Tools are missing (2026-12-21)
 - [ ] Check the macOS 14 settings path from the README on a macOS 14 machine (2026-12-21)
 - [ ] Clean filters from `.gitattributes` still run on `git status` (git-lfs needs them): decide whether a repo-level filter driver should be refused (2026-12-21)
 - [ ] A repo with no credential helper anywhere logs one error line per fetch (`git config --get-regexp` exits 1 on no match) (2026-12-21)
 - [ ] Build output written inside a repo re-runs its status every 2 s while it lasts; ignore paths git ignores if that shows up in CPU (2026-12-21)
+- [ ] Confirm the app's plain bookmark still grants the extension access after a reboot; if not, apply the config at login (2026-12-21)
+- [ ] Let the extension report crowded folders it finds at runtime, so the app can list them (2026-12-21)
+- [ ] The apply-time scan stops at 50,000 folders: `42tirana/resources/data/exams` alone has ~55,000, so without that exclude crowded folders past it go unreported (2026-12-21)
+- [ ] A global `url.<ssh>.insteadOf=https://github.com/` would send GitHub fetches back to ssh, which the extension refuses; document or override if anyone uses it (2026-12-21)
+- [ ] CI floats on `macos-latest` and an unpinned `brew install xcodegen`; pin if it breaks (2026-12-21)
 
 ## Future: Custom Badge Icons
 - Current SF Symbols render as tiny colored blobs at badge size (~16px)
