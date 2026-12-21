@@ -123,7 +123,7 @@ limit 50
 
 - Excludes always win, even over an include inside them. `node_modules`, `~/Library`, `~/.Trash` and `~/Downloads` are always excluded.
 - Without a config file nothing gets a badge; the app shows the path and an example.
-- The app is the only reader of the file. **Apply a change by running the app again**: `open -g -a GitBadge`. It checks the file, grants the extension access to each include, hands the settings over and shows a status window: the config path, the git it found, includes with their repo counts, excludes, the limit, any errors (by line number; with an error nothing is applied and the previous settings stay) and crowded folders.
+- The app is the only reader of the file. **Apply a change by running the app again**: `open -g -a GitBadge`. It checks the file, grants the extension access to each include, hands the settings over and shows a status window: the config path, the git it found, includes with their repo counts, excludes, the limit, any errors (by line number; with an error nothing is applied and the previous settings stay) and crowded folders. The count stops after 50,000 folders or 5 seconds per include; then the window names the folder that took most of it, with its `exclude` line, since crowded folders past that point go unreported.
 - From a terminal, `/Applications/GitBadge.app/Contents/MacOS/GitBadge` applies the file and prints the same status instead of opening a window; it exits non-zero on a config error.
 
 ### Crowded Folders

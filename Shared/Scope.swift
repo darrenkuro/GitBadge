@@ -160,6 +160,10 @@ struct ScanReport: Equatable {
     var repos = 0
     var crowded: [String: Int] = [:]
     var truncated = false
+    // When truncated: the deepest folder below the root that took at least half
+    // of the listings, and how many it took, so the report can name its exclude.
+    var heaviest: String?
+    var heaviestListings = 0
 }
 
 // Counts the covered repos under `root`, breadth first: repos and crowded folders
@@ -170,14 +174,24 @@ func scanRepos(under root: String, scope: Scope, limit: Int, maxDepth: Int = 8,
     var report = ScanReport()
     var queue = [(path: root, depth: 0)]
     var listed = 0
+    var listingsUnder: [String: Int] = [:]  // per folder below the root, itself included
 
     while listed < queue.count {
         guard listed < maxDirectories, Date() < deadline else {
             report.truncated = true
+            let heavy = listingsUnder.filter { $0.value * 2 >= listed }
+                .max { $0.key.split(separator: "/").count < $1.key.split(separator: "/").count }
+            report.heaviest = heavy?.key
+            report.heaviestListings = heavy?.value ?? 0
             break
         }
         let (directory, depth) = queue[listed]
         listed += 1
+        var ancestor = directory
+        for _ in 0..<depth {
+            listingsUnder[ancestor, default: 0] += 1
+            ancestor = (ancestor as NSString).deletingLastPathComponent
+        }
 
         let folders = subfolders(of: directory).filter(scope.covers)
         let repos = Set(folders.filter(isRepo))

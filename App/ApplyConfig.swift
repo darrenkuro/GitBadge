@@ -69,6 +69,7 @@ func applyConfig() -> (report: String, ok: Bool) {
 
     let scope = Scope(includes: includes, excludes: excludes, home: home)
     var crowded: [String: Int] = [:]
+    var stopped: [String] = []
     if includes.isEmpty { lines.append("Include: none, so no folder gets badges") }
     for include in includes {
         // A nested include is counted with its outer one.
@@ -82,6 +83,9 @@ func applyConfig() -> (report: String, ok: Bool) {
             ? "\(report.repos)+ repos, scan stopped early" : "\(report.repos) repos"
         lines.append("Include: \(tilde(include)) (\(count))")
         crowded.merge(report.crowded) { first, _ in first }
+        if let heavy = report.heaviest {
+            stopped.append("  \(tilde(heavy)): \(report.heaviestListings) folders → exclude \(tilde(heavy))")
+        }
     }
     lines += excludes.map { "Exclude: \(isPathEntry($0) ? tilde($0) : $0)" }
     lines.append("Exclude (built in): " + defaultExcludes.joined(separator: ", "))
@@ -92,6 +96,11 @@ func applyConfig() -> (report: String, ok: Bool) {
         for (path, count) in crowded.sorted(by: { $0.key < $1.key }) {
             lines.append("  \(tilde(path)): \(count) repos → exclude \(tilde(path))")
         }
+    }
+    if !stopped.isEmpty {
+        lines += ["", "Scan stopped early, so crowded folders past it are not listed. Most of it was",
+                  "under this folder; if it holds no repos to badge, add its line and apply again:"]
+            + stopped
     }
     return (lines.joined(separator: "\n"), true)
 }

@@ -213,7 +213,22 @@ final class ScopeTests: XCTestCase {
     func testScanStopsAtDirectoryBudget() throws {
         try makeRepo("a/b/repo")
         let report = scanRepos(under: root, scope: scope([root]), limit: 50, maxDirectories: 2)
-        XCTAssertEqual(report, ScanReport(repos: 0, truncated: true))
+        XCTAssertEqual(report, ScanReport(repos: 0, truncated: true, heaviest: "\(root)/a",
+                                          heaviestListings: 1))
+    }
+
+    func testTruncatedScanNamesTheFolderThatTookTheBudget() throws {
+        for index in 0..<8 { try makeRepo("data/exams/x\(index)/deep/repo") }
+        try makeRepo("dev/app")
+        let report = scanRepos(under: root, scope: scope([root]), limit: 50, maxDirectories: 12)
+        XCTAssertTrue(report.truncated)
+        XCTAssertEqual(report.heaviest, "\(root)/data/exams")
+        XCTAssertGreaterThanOrEqual(report.heaviestListings * 2, 12)
+    }
+
+    func testCompleteScanNamesNoHeaviestFolder() throws {
+        for index in 0..<8 { try makeRepo("data/exams/x\(index)/deep/repo") }
+        XCTAssertNil(scanRepos(under: root, scope: scope([root]), limit: 50).heaviest)
     }
 
     // ── Fetch budget ────────────────────────────────────────────────────
