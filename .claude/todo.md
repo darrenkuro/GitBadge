@@ -1,6 +1,7 @@
 # GitBadge — todo
 
 ## Follow-ups
+- [ ] `~/.config/gitbadge/config` exists only on the MacBook — needs Darren: move it into hm (`xdg.configFile`) so it is versioned and the iMac gets the same lists, then `! re` (2026-12-21)
 - [ ] Look up git from Homebrew or Nix when Xcode and the Command Line Tools are missing (2026-12-21)
 - [ ] Check the macOS 14 settings path from the README on a macOS 14 machine (2026-12-21)
 - [ ] Clean filters from `.gitattributes` still run on `git status` (git-lfs needs them): decide whether a repo-level filter driver should be refused (2026-12-21)
