@@ -126,12 +126,13 @@ func isCrowded(repoChildren: Int, limit: Int) -> Bool {
     repoChildren > limit
 }
 
-// Direct subfolders of `directory`, skipping hidden entries, symlinks and packages.
+// Direct subfolders of `directory`, skipping symlinks and packages. Hidden ones count:
+// Finder shows them on demand and the extension badges them then.
 private func subfolders(of directory: String) -> [String] {
     let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]
     let urls = (try? FileManager.default.contentsOfDirectory(
         at: URL(fileURLWithPath: directory, isDirectory: true),
-        includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? []
+        includingPropertiesForKeys: keys)) ?? []
     return urls.compactMap { url in
         let values = try? url.resourceValues(forKeys: Set(keys))
         guard values?.isDirectory == true, values?.isSymbolicLink != true,

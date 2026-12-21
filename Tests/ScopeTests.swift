@@ -148,13 +148,14 @@ final class ScopeTests: XCTestCase {
                                                 withIntermediateDirectories: true)
     }
 
-    func testCountRepoChildrenSkipsHiddenAndSymlinks() throws {
+    // Hidden repos count: the extension badges them when Finder shows hidden files.
+    func testCountRepoChildrenCountsHiddenAndSkipsSymlinks() throws {
         try makeRepo("a")
         try makeRepo("b")
         try makeRepo(".hidden")
         try makeFolder("plain")
         try FileManager.default.createSymbolicLink(atPath: "\(root)/link", withDestinationPath: "\(root)/a")
-        XCTAssertEqual(countRepoChildren(in: root), 2)
+        XCTAssertEqual(countRepoChildren(in: root), 3)
     }
 
     func testCountRepoChildrenStopsAtUpTo() throws {
@@ -170,6 +171,12 @@ final class ScopeTests: XCTestCase {
         try makeRepo("dumps/x")
         let s = scope([root], ["\(root)/dumps"])
         XCTAssertEqual(scanRepos(under: root, scope: s, limit: 50), ScanReport(repos: 2))
+    }
+
+    func testScanCountsReposInHiddenFolders() throws {
+        try makeRepo(".config/tool")
+        try makeRepo("dev/.dotfiles")
+        XCTAssertEqual(scanRepos(under: root, scope: scope([root]), limit: 50).repos, 2)
     }
 
     func testScanReportsCrowdedFolderWithoutDescending() throws {
