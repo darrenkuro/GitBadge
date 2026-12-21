@@ -52,6 +52,7 @@ targets:
     sources:
       - Tests
       - Extension/GitStatus.swift
+      - Shared/Scope.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.darrenkuro.GitBadge.Tests
