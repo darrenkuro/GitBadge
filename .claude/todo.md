@@ -1,4 +1,11 @@
-# GitBadge TODO
+# GitBadge — todo
+
+## Hardening follow-ups
+- [ ] FSEvents live refresh, so an open window updates without being redisplayed — needs Darren: only if stale open windows matter (2026-12-21)
+- [ ] Load the SSH key into ssh-agent, then drop `/.ssh/id_rsa` from the extension entitlements — needs Darren: ssh config change (2026-12-21)
+- [ ] Runtime folder picker instead of the build-time `watchedFolder` constant (2026-12-21)
+- [ ] Look up git from Homebrew or Nix when Xcode and the Command Line Tools are missing (2026-12-21)
+- [ ] Check the macOS 14 settings path from the README on a macOS 14 machine (2026-12-21)
 
 ## Future: Custom Badge Icons
 - Current SF Symbols render as tiny colored blobs at badge size (~16px)
@@ -18,7 +25,3 @@
   - [NSFileProviderCustomAction](https://developer.apple.com/documentation/fileprovider/nsfileprovidercustomaction)
   - [WWDC21: Sync files to the cloud with FileProvider](https://developer.apple.com/videos/play/wwdc2021/10182/)
   - [FinderSync toolbar items](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/Finder.html)
-
-## Cleanup
-- [ ] Remove debug `os_log` statements before release
-- [ ] Add a proper app icon for the host app (currently shows default Xcode "A" icon in Finder sidebar)
