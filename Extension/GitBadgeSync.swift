@@ -120,22 +120,20 @@ class GitBadgeSync: FIFinderSync {
     override init() {
         super.init()
 
-        // ── Register badge images ───────────────────────────────────────
-        // Each badge has: an image, a label (for accessibility), and an ID.
-        // We define 6 states a git repo can be in.
-        let badges: [(symbol: String, label: String, id: Badge, color: NSColor)] = [
-            ("circle.fill", "Clean",     .clean,    .systemGreen),
-            ("circle.fill", "Push",      .push,     .systemOrange),
-            ("circle.fill", "Pull",      .pull,     .systemBlue),
-            ("circle.fill", "Dirty",     .dirty,    .systemYellow),
-            ("circle.fill", "Diverged",  .diverged, .systemRed),
-            ("circle.fill", "No Remote", .noremote, .systemGray),
+        // One colored dot per badge state; the label is for accessibility.
+        let badges: [(label: String, id: Badge, color: NSColor)] = [
+            ("Clean",     .clean,    .systemGreen),
+            ("Push",      .push,     .systemOrange),
+            ("Pull",      .pull,     .systemBlue),
+            ("Dirty",     .dirty,    .systemYellow),
+            ("Diverged",  .diverged, .systemRed),
+            ("No Remote", .noremote, .systemGray),
         ]
 
         for badge in badges {
-            guard let image = NSImage(systemSymbolName: badge.symbol,
+            guard let image = NSImage(systemSymbolName: "circle.fill",
                                       accessibilityDescription: badge.label) else {
-                os_log("Failed to load SF Symbol: %{public}@", log: log, type: .error, badge.symbol)
+                os_log("Failed to load SF Symbol circle.fill", log: log, type: .error)
                 continue
             }
             let tinted = image.withSymbolConfiguration(
