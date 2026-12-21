@@ -98,6 +98,27 @@ On macOS 14 the switch is under **Privacy & Security → Extensions → Added Ex
 
 Right-click any repo folder for **Refresh Git Status** to re-check it and fetch right away, ignoring the 5-minute limit.
 
+### Multiple Accounts
+
+GitBadge runs your own git with your global git config, so a fetch authenticates however your git does. Nothing in the app is account-aware.
+
+**HTTPS with the GitHub CLI** — `gh auth git-credential` answers only for gh's *active* account. With two accounts, repos that only the inactive one can reach fail to fetch and keep their local badge: that is the fallback, not an error.
+
+The fix lives in git config, not in GitBadge: git picks a credential helper by URL prefix, so an org-specific helper can hand out a named account's token. In `~/.gitconfig`:
+
+```ini
+[credential "https://github.com/work-org"]
+    helper =
+    helper = "!f() { test \"$1\" = get && echo username=work-account && echo \"password=$(/opt/homebrew/bin/gh auth token --user work-account)\"; }; f"
+```
+
+- The empty `helper =` clears the helper inherited from the broader `https://github.com` entry, for this prefix only.
+- Matching is per path segment: `work-org` does not match `work-org2`.
+- Use the full path to `gh` (`command -v gh`): GitBadge runs git without your shell's `PATH`.
+- `gh` commands themselves still follow the active account.
+
+**SSH remotes** authenticate with whatever key ssh offers (the agent or a key in `~/.ssh`): one identity per host, unless you set up host aliases in `~/.ssh/config`. A repo's own `core.sshCommand` is ignored, so aliases are the way to pick a key per repo. The sandbox can read only the key paths listed in the entitlements (see Notes → Sandbox).
+
 ---
 
 <details>
