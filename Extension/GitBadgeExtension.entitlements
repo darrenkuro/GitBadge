@@ -4,11 +4,20 @@
 <dict>
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
-	<key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key>
 	<array>
 		<string>/Documents/dev/</string>
+	</array>
+	<key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
+	<array>
 		<string>/.gitconfig</string>
 		<string>/.config/git/</string>
+		<string>/.config/gh/</string>
+		<string>/.config/colima/ssh_config</string>
+		<string>/.ssh/known_hosts</string>
+		<string>/.ssh/id_rsa</string>
 	</array>
 	<key>com.apple.security.temporary-exception.files.absolute-path.read-only</key>
 	<array>

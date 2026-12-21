@@ -64,7 +64,7 @@ class GitBadgeSync: FIFinderSync {
     }()
 
     // Folder whose repos get badges, relative to the home directory. Must match
-    // the home-relative-path entry in GitBadgeExtension.entitlements.
+    // the home-relative-path.read-write entry in GitBadgeExtension.entitlements.
     private let watchedFolder = "Documents/dev"
 
     // Real home directory — sandbox redirects HOME to the container, and
