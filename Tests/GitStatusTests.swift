@@ -132,6 +132,39 @@ final class GitStatusTests: XCTestCase {
                        ["credential.helper=", "credential.helper"])
     }
 
+    // ── File events ─────────────────────────────────────────────────────
+
+    private let cached: Set<String> = ["/dev/app", "/dev/app-web", "/dev/lib"]
+
+    func testEventInsideRepoRefreshesIt() {
+        XCTAssertEqual(repos(affectedBy: ["/dev/app/src/"], rescan: false, among: cached),
+                       ["/dev/app"])
+    }
+
+    func testEventOnRepoRootRefreshesIt() {
+        XCTAssertEqual(repos(affectedBy: ["/dev/lib/"], rescan: false, among: cached), ["/dev/lib"])
+    }
+
+    func testEventInGitDirRefreshesRepo() {
+        XCTAssertEqual(repos(affectedBy: ["/dev/lib/.git/refs/remotes/origin"],
+                             rescan: false, among: cached), ["/dev/lib"])
+    }
+
+    // "/dev/app" is a string prefix of "/dev/app-web" but not its parent.
+    func testSiblingWithSharedPrefixIsNotRefreshed() {
+        XCTAssertEqual(repos(affectedBy: ["/dev/app-web/"], rescan: false, among: cached),
+                       ["/dev/app-web"])
+    }
+
+    func testEventOutsideCachedReposRefreshesNothing() {
+        XCTAssertEqual(repos(affectedBy: ["/dev/", "/dev/new-repo/"], rescan: false, among: cached),
+                       [])
+    }
+
+    func testRescanRefreshesAllCached() {
+        XCTAssertEqual(repos(affectedBy: ["/dev/"], rescan: true, among: cached), cached)
+    }
+
     // ── Process runner ──────────────────────────────────────────────────
 
     func testRunReturnsStdout() {

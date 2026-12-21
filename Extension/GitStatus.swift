@@ -87,6 +87,20 @@ func credentialHelperOverrides(showScopeOutput output: String) -> [String] {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// MARK: - File Events
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Cached repos that a batch of file events can change: each repo containing an
+// event path, or all of them when FSEvents dropped events and asks for a rescan.
+func repos(affectedBy eventPaths: [String], rescan: Bool,
+           among cached: Set<String>) -> Set<String> {
+    if rescan { return cached }
+
+    let directories = eventPaths.map { $0.hasSuffix("/") ? $0 : $0 + "/" }
+    return cached.filter { repo in directories.contains { $0.hasPrefix(repo + "/") } }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // MARK: - Process Runner
 // ─────────────────────────────────────────────────────────────────────────────
 

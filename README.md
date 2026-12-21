@@ -15,9 +15,9 @@
 
 GitBadge adds colored status badges to git repository folders in Finder. Navigate to your dev directory and instantly see which repos have uncommitted changes, need a push, are behind remote, or have no upstream — without opening a terminal.
 
-The extension monitors `~/Documents/dev` and checks each subfolder for a `.git` directory. The badge comes from one local `git status --porcelain=v2 --branch` per repo, so it shows at once and never waits on the network.
+The extension monitors `~/Documents/dev` and checks each subfolder for a `.git` directory. The badge comes from one local `git status --porcelain=v2 --branch` per repo, so it shows at once and never waits on the network. Finder asks for a badge only when it displays an item, so the extension also watches the folder for file events: an edit, commit or checkout in a repo that already has a badge re-runs its status within about 2 seconds, even in a window left open.
 
-A background `git fetch` then brings the remote state up to date: at most once per repo every 5 minutes, with a 15-second timeout and no prompts. If it fails (offline, no credentials, timeout), the badge keeps showing the last known remote state.
+A background `git fetch` brings the remote state up to date: when Finder displays a repo, on a timer while the extension runs, and from the context menu. Each repo is fetched at most once every 5 minutes (the menu ignores that limit), with a 15-second timeout and no prompts, so in an open window Pull and Diverged are at most about 6 minutes old. If a fetch fails (offline, no credentials, timeout), the badge keeps showing the last known remote state.
 
 ## Badge States
 
@@ -42,8 +42,8 @@ GitBadge/
 │   ├── GitBadgeApp.swift          # Minimal host app (required for extension loading)
 │   └── Info.plist
 ├── Extension/
-│   ├── GitBadgeSync.swift         # FinderSync extension — badge requests, cache, fetch
-│   ├── GitStatus.swift            # Pure logic — status parser, fetch decision, git runner
+│   ├── GitBadgeSync.swift         # FinderSync extension — badge requests, cache, file events, fetch
+│   ├── GitStatus.swift            # Pure logic — status parser, fetch and refresh decisions, git runner
 │   ├── GitBadgeExtension.entitlements
 │   └── Info.plist
 ├── Tests/
@@ -120,7 +120,7 @@ Badge icons in FinderSync are static image overlays rendered at ~16px by Finder.
 
 ### Thread Safety
 
-The badge cache and the in-flight and last-fetch bookkeeping are plain Swift collections accessed from both the main thread (badge requests) and background threads (git runs). All access goes through the serial `stateQueue`. Status runs and fetches use separate operation queues, capped at 4 and 2 processes, so a slow remote never delays a badge.
+The badge cache and the in-flight, pending and last-fetch bookkeeping are plain Swift collections accessed from both the main thread (badge requests) and background threads (git runs, file events, the fetch timer). All access goes through the serial `stateQueue`. Status runs and fetches use separate operation queues, capped at 4 and 2 processes, so a slow remote never delays a badge.
 
 </details>
 

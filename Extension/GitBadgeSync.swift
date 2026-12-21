@@ -22,20 +22,27 @@ private let log = OSLog(subsystem: "com.darrenkuro.GitBadge.Extension", category
 // The badge comes from local refs and never waits on the network. A
 // throttled background fetch then updates it; if the fetch fails, the
 // badge from the last known remote state stays.
+//
+// Finder asks again only when it redisplays an item, so badges already shown
+// are kept current by file events (local status) and a timer (fetch).
 // ─────────────────────────────────────────────────────────────────────────────
 
 class GitBadgeSync: FIFinderSync {
 
     // Cache git status so a badge shows at once. Key = folder path,
-    // Value = badge identifier and when it was computed. An entry older
-    // than maxAge is still shown, then refreshed in the background.
-    private var statusCache: [String: (badge: String, at: Date)] = [:]
+    // Value = badge identifier, when it was computed, and whether the branch
+    // has an upstream. An entry older than maxAge is still shown, then
+    // refreshed in the background.
+    private var statusCache: [String: (badge: String, at: Date, upstream: Bool)] = [:]
     private let maxAge: TimeInterval = 5
 
     // Repos with a status run in progress, so a repeated request starts no second one.
     private var inFlight: Set<String> = []
 
-    // Serial queue guarding statusCache and inFlight.
+    // Repos whose files changed during their status run: each runs once more.
+    private var pending: Set<String> = []
+
+    // Serial queue guarding statusCache, inFlight and pending.
     private let stateQueue = DispatchQueue(label: "com.darrenkuro.GitBadge.stateQueue")
 
     // Runs at most 4 git status processes at a time.
@@ -62,6 +69,15 @@ class GitBadgeSync: FIFinderSync {
         queue.qualityOfService = .utility
         return queue
     }()
+
+    // Offers every badged repo a fetch each tick; fetchInterval still applies,
+    // so each repo is fetched within a tick of its interval running out.
+    private let fetchTick: TimeInterval = 60
+    private var fetchTimer: DispatchSourceTimer?
+
+    // Reports file changes in the watched folder, so badges already shown
+    // follow local edits without Finder asking again.
+    private var eventStream: FSEventStreamRef?
 
     // Folder whose repos get badges, relative to the home directory. Must match
     // the home-relative-path.read-write entry in GitBadgeExtension.entitlements.
@@ -100,6 +116,8 @@ class GitBadgeSync: FIFinderSync {
         let devFolder = realHome.appendingPathComponent(watchedFolder)
 
         FIFinderSyncController.default().directoryURLs = [devFolder]
+        startEventStream(for: devFolder)
+        startFetchTimer()
 
         // ── Register badge images ───────────────────────────────────────
         // Each badge has: an image, a label (for accessibility), and an ID.
@@ -128,6 +146,15 @@ class GitBadgeSync: FIFinderSync {
                 label: badge.label,
                 forBadgeIdentifier: badge.id.rawValue
             )
+        }
+    }
+
+    deinit {
+        fetchTimer?.cancel()
+        if let eventStream {
+            FSEventStreamStop(eventStream)
+            FSEventStreamInvalidate(eventStream)
+            FSEventStreamRelease(eventStream)
         }
     }
 
@@ -163,7 +190,7 @@ class GitBadgeSync: FIFinderSync {
         gitQueue.addOperation { [weak self] in
             guard let self else { return }
             let status = self.updateBadge(for: url)
-            self.stateQueue.sync { _ = self.inFlight.remove(path) }
+            self.finishStatus(path)
 
             // The badge is up; a fetch can only change it if there is an upstream.
             if let status, hasUpstream(porcelainV2: status) {
@@ -215,14 +242,100 @@ class GitBadgeSync: FIFinderSync {
                             environment: statusEnvironment, timeout: 10)
         // No result means git could not run: an empty identifier removes the badge.
         let identifier = status.map(badge(forPorcelainV2:))?.rawValue ?? ""
-        stateQueue.sync { statusCache[url.path] = (identifier, Date()) }
+        let upstream = status.map { hasUpstream(porcelainV2: $0) } ?? false
+        stateQueue.sync { statusCache[url.path] = (identifier, Date(), upstream) }
         FIFinderSyncController.default().setBadgeIdentifier(identifier, for: url)
         return status
+    }
+
+    // Ends a status run; a refresh asked for meanwhile runs once more.
+    private func finishStatus(_ path: String) {
+        let again = stateQueue.sync { () -> Bool in
+            _ = inFlight.remove(path)
+            return pending.remove(path) != nil
+        }
+        if again { refreshLocal(path) }
+    }
+
+    // Re-runs the local status of a badged repo, never fetching. If a run is
+    // in flight, the repo is marked pending instead.
+    private func refreshLocal(_ path: String) {
+        guard FileManager.default.fileExists(atPath: path + "/.git") else {
+            stateQueue.sync { _ = statusCache.removeValue(forKey: path) }
+            return  // No longer a repo — forget it
+        }
+        let start = stateQueue.sync { () -> Bool in
+            if inFlight.insert(path).inserted { return true }
+            pending.insert(path)
+            return false
+        }
+        guard start else { return }
+
+        gitQueue.addOperation { [weak self] in
+            guard let self else { return }
+            self.updateBadge(for: URL(fileURLWithPath: path, isDirectory: true))
+            self.finishStatus(path)
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // MARK: - File Events
+    // ─────────────────────────────────────────────────────────────────────
+
+    // One stream for the whole folder, 2 s latency. A status run writes
+    // nothing, so it causes no event of its own; a fetch causes at most one
+    // more status run, never another fetch.
+    private func startEventStream(for folder: URL) {
+        var context = FSEventStreamContext(
+            version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
+            retain: nil, release: nil, copyDescription: nil
+        )
+        let callback: FSEventStreamCallback = { _, info, count, paths, flags, _ in
+            guard let info else { return }
+            let sync = Unmanaged<GitBadgeSync>.fromOpaque(info).takeUnretainedValue()
+            let eventPaths = unsafeBitCast(paths, to: NSArray.self) as? [String] ?? []
+            let rescan = (0..<count).contains {
+                flags[$0] & FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs) != 0
+            }
+            sync.handleFileEvents(eventPaths, rescan: rescan)
+        }
+        guard let stream = FSEventStreamCreate(
+            nil, callback, &context, [folder.path] as CFArray,
+            FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 2,
+            FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes)
+        ) else { return }
+
+        FSEventStreamSetDispatchQueue(stream, .global(qos: .utility))
+        FSEventStreamStart(stream)
+        eventStream = stream
+    }
+
+    // Only repos that already have a badge are refreshed.
+    private func handleFileEvents(_ eventPaths: [String], rescan: Bool) {
+        let cached = stateQueue.sync { Set(statusCache.keys) }
+        for path in repos(affectedBy: eventPaths, rescan: rescan, among: cached) {
+            refreshLocal(path)
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────
     // MARK: - Background Fetch
     // ─────────────────────────────────────────────────────────────────────
+
+    // Offers each badged repo with an upstream a fetch on every tick.
+    private func startFetchTimer() {
+        let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+        timer.schedule(deadline: .now() + fetchTick, repeating: fetchTick, leeway: .seconds(10))
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            let paths = self.stateQueue.sync { self.statusCache.filter { $0.value.upstream }.keys }
+            for path in paths {
+                self.fetchInBackground(URL(fileURLWithPath: path, isDirectory: true), forced: false)
+            }
+        }
+        timer.resume()
+        fetchTimer = timer
+    }
 
     // Fetches the repo off the badge path if shouldFetch allows it, then
     // re-runs the local status. On any failure (offline, no credentials,
@@ -249,7 +362,7 @@ class GitBadgeSync: FIFinderSync {
                                       config: self.fetchConfig(in: path),
                                       environment: self.fetchEnvironment, timeout: 15) != nil
             self.stateQueue.sync { _ = self.fetchInFlight.remove(path) }
-            if fetched { self.updateBadge(for: url) }
+            if fetched { self.refreshLocal(path) }
         }
     }
 
