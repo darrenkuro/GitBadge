@@ -75,13 +75,15 @@ class GitBadgeSync: FIFinderSync {
     private let fetchTick: TimeInterval = 60
     private var fetchTimer: DispatchSourceTimer?
 
-    // Reports file changes in the watched folder, so badges already shown
+    // Reports file changes in the included folders, so badges already shown
     // follow local edits without Finder asking again.
     private var eventStream: FSEventStreamRef?
 
-    // Folder whose repos get badges, relative to the home directory. Must match
-    // the home-relative-path.read-write entry in GitBadgeExtension.entitlements.
-    private let watchedFolder = "Documents/dev"
+    // Folders that get badges, from the app's settings; guarded by stateQueue.
+    private var scope = Scope(includes: [], excludes: [], home: "/")
+
+    // Included folders this process can access, by path; main thread only.
+    private var grants: [String: URL] = [:]
 
     // Real home directory — sandbox redirects HOME to the container, and
     // FileManager.homeDirectoryForCurrentUser returns the container path,
@@ -111,14 +113,6 @@ class GitBadgeSync: FIFinderSync {
     override init() {
         super.init()
 
-        // ── Register monitored folder ───────────────────────────────────
-        // Finder only calls our methods for items inside these directories.
-        let devFolder = realHome.appendingPathComponent(watchedFolder)
-
-        FIFinderSyncController.default().directoryURLs = [devFolder]
-        startEventStream(for: devFolder)
-        startFetchTimer()
-
         // ── Register badge images ───────────────────────────────────────
         // Each badge has: an image, a label (for accessibility), and an ID.
         // We define 6 states a git repo can be in.
@@ -147,6 +141,12 @@ class GitBadgeSync: FIFinderSync {
                 forBadgeIdentifier: badge.id.rawValue
             )
         }
+
+        loadSettings()
+        DistributedNotificationCenter.default().addObserver(
+            forName: SharedSettings.changed, object: nil, queue: .main
+        ) { [weak self] _ in self?.loadSettings() }
+        startFetchTimer()
     }
 
     deinit {
@@ -169,6 +169,8 @@ class GitBadgeSync: FIFinderSync {
     }
 
     private func requestBadge(for url: URL, forceFetch: Bool) {
+        guard stateQueue.sync(execute: { scope.covers(url.path) }) else { return }
+
         // Quick check: is this a git repo root?
         let gitDir = url.appendingPathComponent(".git").path
         guard FileManager.default.fileExists(atPath: gitDir) else {
@@ -279,13 +281,86 @@ class GitBadgeSync: FIFinderSync {
     }
 
     // ─────────────────────────────────────────────────────────────────────
+    // MARK: - Settings
+    // ─────────────────────────────────────────────────────────────────────
+
+    // Reads the app's settings: at launch and each time the app applies its config.
+    private func loadSettings() {
+        let defaults = SharedSettings.defaults
+        let includes = defaults?.stringArray(forKey: SharedSettings.includes) ?? []
+        let bookmarks = defaults?.dictionary(forKey: SharedSettings.bookmarks) as? [String: Data] ?? [:]
+        let excludes = defaults?.stringArray(forKey: SharedSettings.excludes) ?? []
+        let newScope = Scope(includes: includes, excludes: excludes, home: realHome.path)
+
+        updateGrants(includes, appBookmarks: bookmarks)
+        let dropped = stateQueue.sync { () -> [String] in
+            scope = newScope
+            let dropped = statusCache.keys.filter { !newScope.covers($0) }
+            dropped.forEach { statusCache.removeValue(forKey: $0) }
+            return dropped
+        }
+        for path in dropped {
+            FIFinderSyncController.default().setBadgeIdentifier("", for: URL(fileURLWithPath: path))
+        }
+
+        // Finder only calls our methods for items inside these directories.
+        FIFinderSyncController.default().directoryURLs = Set(includes.map {
+            URL(fileURLWithPath: $0, isDirectory: true)
+        })
+        startEventStream(over: includes, excluding: newScope.pathExcludes.filter { exclude in
+            includes.contains { isAncestor($0, of: exclude) }
+        })
+    }
+
+    // Keeps each include accessible: through this extension's own security-scoped
+    // bookmark, else the app's plain bookmark, which then becomes an own one.
+    private func updateGrants(_ includes: [String], appBookmarks: [String: Data]) {
+        var own = UserDefaults.standard.dictionary(forKey: "grants") as? [String: Data] ?? [:]
+        for (path, url) in grants where !includes.contains(path) {
+            url.stopAccessingSecurityScopedResource()
+            grants.removeValue(forKey: path)
+        }
+        own = own.filter { includes.contains($0.key) }
+
+        for path in includes where grants[path] == nil {
+            if let url = access(own[path], options: .withSecurityScope) {
+                grants[path] = url
+            } else if let url = access(appBookmarks[path], options: []) {
+                grants[path] = url
+                own[path] = try? url.bookmarkData(options: .withSecurityScope)
+            } else {
+                os_log("No access to %{private}@; open GitBadge to renew it", log: log,
+                       type: .error, path)
+            }
+        }
+        UserDefaults.standard.set(own, forKey: "grants")
+    }
+
+    private func access(_ bookmark: Data?, options: URL.BookmarkResolutionOptions) -> URL? {
+        guard let bookmark else { return nil }
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: bookmark, options: options,
+                                 bookmarkDataIsStale: &stale),
+              url.startAccessingSecurityScopedResource() else { return nil }
+        return url
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
     // MARK: - File Events
     // ─────────────────────────────────────────────────────────────────────
 
-    // One stream for the whole folder, 2 s latency. A status run writes
-    // nothing, so it causes no event of its own; a fetch causes at most one
-    // more status run, never another fetch.
-    private func startEventStream(for folder: URL) {
+    // One stream over all includes, 2 s latency, replacing any earlier one. A
+    // status run writes nothing, so it causes no event of its own; a fetch
+    // causes at most one more status run, never another fetch.
+    private func startEventStream(over folders: [String], excluding excludes: [String]) {
+        if let eventStream {
+            FSEventStreamStop(eventStream)
+            FSEventStreamInvalidate(eventStream)
+            FSEventStreamRelease(eventStream)
+            self.eventStream = nil
+        }
+        guard !folders.isEmpty else { return }
+
         var context = FSEventStreamContext(
             version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
             retain: nil, release: nil, copyDescription: nil
@@ -300,11 +375,13 @@ class GitBadgeSync: FIFinderSync {
             sync.handleFileEvents(eventPaths, rescan: rescan)
         }
         guard let stream = FSEventStreamCreate(
-            nil, callback, &context, [folder.path] as CFArray,
+            nil, callback, &context, folders as CFArray,
             FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 2,
             FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes)
         ) else { return }
 
+        // FSEvents takes at most 8 exclusion paths; events from the rest are filtered later.
+        FSEventStreamSetExclusionPaths(stream, Array(excludes.prefix(8)) as CFArray)
         FSEventStreamSetDispatchQueue(stream, .global(qos: .utility))
         FSEventStreamStart(stream)
         eventStream = stream
