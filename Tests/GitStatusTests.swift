@@ -59,6 +59,48 @@ final class GitStatusTests: XCTestCase {
         XCTAssertEqual(badge(forPorcelainV2: ""), .noremote)
     }
 
+    // ── Fetch decision ──────────────────────────────────────────────────
+
+    func testHasUpstreamWithTrackingBranch() {
+        XCTAssertTrue(hasUpstream(porcelainV2: tracking("+0 -0")))
+    }
+
+    // A fetch can bring a missing upstream ref back.
+    func testHasUpstreamWhenRefIsMissing() {
+        XCTAssertTrue(hasUpstream(porcelainV2: oid + head + upstream))
+    }
+
+    func testHasNoUpstreamWithoutRemote() {
+        XCTAssertFalse(hasUpstream(porcelainV2: oid + head))
+    }
+
+    private func fetchDue(last secondsAgo: TimeInterval?, inFlight: Bool = false,
+                          forced: Bool = false) -> Bool {
+        let now = Date()
+        return shouldFetch(lastFetch: secondsAgo.map { now.addingTimeInterval(-$0) },
+                           inFlight: inFlight, forced: forced, now: now, minInterval: 300)
+    }
+
+    func testFetchWhenNeverFetched() {
+        XCTAssertTrue(fetchDue(last: nil))
+    }
+
+    func testNoFetchInsideInterval() {
+        XCTAssertFalse(fetchDue(last: 299))
+    }
+
+    func testFetchAfterInterval() {
+        XCTAssertTrue(fetchDue(last: 300))
+    }
+
+    func testForcedFetchIgnoresInterval() {
+        XCTAssertTrue(fetchDue(last: 1, forced: true))
+    }
+
+    func testNoFetchWhileInFlightEvenForced() {
+        XCTAssertFalse(fetchDue(last: nil, inFlight: true, forced: true))
+    }
+
     // ── Process runner ──────────────────────────────────────────────────
 
     func testRunReturnsStdout() {

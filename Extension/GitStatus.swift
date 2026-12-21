@@ -48,6 +48,27 @@ func badge(forPorcelainV2 output: String) -> Badge {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// MARK: - Fetch Decision
+// ─────────────────────────────────────────────────────────────────────────────
+
+// True when the current branch has an upstream configured. Only then can a
+// fetch change the badge, so a repo without a remote is never fetched.
+func hasUpstream(porcelainV2 output: String) -> Bool {
+    output.split(separator: "\n").contains { $0.hasPrefix("# branch.upstream ") }
+}
+
+// Decides whether a background fetch may start for a repo now: never while
+// one is in flight, always when forced, otherwise once per `minInterval`.
+func shouldFetch(lastFetch: Date?, inFlight: Bool, forced: Bool,
+                 now: Date, minInterval: TimeInterval) -> Bool {
+    if inFlight { return false }
+    if forced { return true }
+    guard let lastFetch else { return true }
+
+    return now.timeIntervalSince(lastFetch) >= minInterval
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // MARK: - Process Runner
 // ─────────────────────────────────────────────────────────────────────────────
 

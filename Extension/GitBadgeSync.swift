@@ -18,6 +18,10 @@ private let log = OSLog(subsystem: "com.darrenkuro.GitBadge.Extension", category
 // Our strategy: in requestBadgeIdentifier, check if the URL has a .git
 // subdirectory. If not, skip it (no badge). If yes, check git status.
 // This means we only run git commands on actual repo roots.
+//
+// The badge comes from local refs and never waits on the network. A
+// throttled background fetch then updates it; if the fetch fails, the
+// badge from the last known remote state stays.
 // ─────────────────────────────────────────────────────────────────────────────
 
 class GitBadgeSync: FIFinderSync {
@@ -34,10 +38,27 @@ class GitBadgeSync: FIFinderSync {
     // Serial queue guarding statusCache and inFlight.
     private let stateQueue = DispatchQueue(label: "com.darrenkuro.GitBadge.stateQueue")
 
-    // Runs at most 4 git processes at a time.
+    // Runs at most 4 git status processes at a time.
     private let gitQueue: OperationQueue = {
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 4
+        queue.qualityOfService = .utility
+        return queue
+    }()
+
+    // Repos being fetched and when each was last tried, guarded by stateQueue.
+    // A failed try counts too, so a broken remote is not retried in a loop.
+    private var fetchInFlight: Set<String> = []
+    private var lastFetch: [String: Date] = [:]
+
+    // At most one fetch per repo in this interval, so opening a folder is
+    // not a network call per repo. "Refresh Git Status" ignores it.
+    private let fetchInterval: TimeInterval = 5 * 60
+
+    // Fetches get their own queue so a slow remote never delays a badge.
+    private let fetchQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 2
         queue.qualityOfService = .utility
         return queue
     }()
@@ -118,6 +139,10 @@ class GitBadgeSync: FIFinderSync {
     // Called by Finder for each visible item. This is the hot path.
     // ObjC name: requestBadgeIdentifierForURL:
     override func requestBadgeIdentifier(for url: URL) {
+        requestBadge(for: url, forceFetch: false)
+    }
+
+    private func requestBadge(for url: URL, forceFetch: Bool) {
         os_log("requestBadgeIdentifier called for: %{public}@", log: log, url.path)
 
         // Quick check: is this a git repo root?
@@ -141,14 +166,13 @@ class GitBadgeSync: FIFinderSync {
         // Run git status on a background thread to avoid blocking Finder.
         gitQueue.addOperation { [weak self] in
             guard let self else { return }
-            // No result means git could not run: an empty identifier removes the badge.
-            let badge = self.checkGitStatus(at: url)?.rawValue ?? ""
-            os_log("Badge for %{public}@: %{public}@", log: log, url.lastPathComponent, badge)
-            self.stateQueue.sync {
-                self.statusCache[path] = (badge, Date())
-                self.inFlight.remove(path)
+            let status = self.updateBadge(for: url)
+            self.stateQueue.sync { _ = self.inFlight.remove(path) }
+
+            // The badge is up; a fetch can only change it if there is an upstream.
+            if let status, hasUpstream(porcelainV2: status) {
+                self.fetchInBackground(url, forced: forceFetch)
             }
-            FIFinderSyncController.default().setBadgeIdentifier(badge, for: url)
         }
     }
 
@@ -176,7 +200,7 @@ class GitBadgeSync: FIFinderSync {
         guard let items = FIFinderSyncController.default().selectedItemURLs() else { return }
         for url in items {
             stateQueue.sync { _ = statusCache.removeValue(forKey: url.path) }
-            requestBadgeIdentifier(for: url)
+            requestBadge(for: url, forceFetch: true)
         }
     }
 
@@ -184,18 +208,76 @@ class GitBadgeSync: FIFinderSync {
     // MARK: - Git Status Check
     // ─────────────────────────────────────────────────────────────────────
 
-    // Runs one git status to determine repo state. Called on background thread.
-    // Returns nil when git could not run. Badge rules: see GitStatus.swift.
-    private func checkGitStatus(at url: URL) -> Badge? {
-        runGit(["status", "--porcelain=v2", "--branch"], in: url.path)
-            .map(badge(forPorcelainV2:))
+    // Runs one local git status, then caches and shows its badge. Called on
+    // background threads. Returns the raw output, nil when git could not run.
+    // Badge rules: see GitStatus.swift.
+    @discardableResult
+    private func updateBadge(for url: URL) -> String? {
+        let status = runGit(["status", "--porcelain=v2", "--branch"], in: url.path,
+                            environment: statusEnvironment, timeout: 10)
+        // No result means git could not run: an empty identifier removes the badge.
+        let identifier = status.map(badge(forPorcelainV2:))?.rawValue ?? ""
+        os_log("Badge for %{public}@: %{public}@", log: log, url.lastPathComponent, identifier)
+        stateQueue.sync { statusCache[url.path] = (identifier, Date()) }
+        FIFinderSyncController.default().setBadgeIdentifier(identifier, for: url)
+        return status
     }
 
+    // ─────────────────────────────────────────────────────────────────────
+    // MARK: - Background Fetch
+    // ─────────────────────────────────────────────────────────────────────
+
+    // Fetches the repo off the badge path if shouldFetch allows it, then
+    // re-runs the local status. On any failure (offline, no credentials,
+    // timeout) the badge from the local refs stays.
+    private func fetchInBackground(_ url: URL, forced: Bool) {
+        let path = url.path
+        let now = Date()
+        let due = stateQueue.sync { () -> Bool in
+            guard shouldFetch(lastFetch: lastFetch[path], inFlight: fetchInFlight.contains(path),
+                              forced: forced, now: now, minInterval: fetchInterval) else {
+                return false
+            }
+            fetchInFlight.insert(path)
+            lastFetch[path] = now
+            return true
+        }
+        guard due else { return }
+
+        fetchQueue.addOperation { [weak self] in
+            guard let self else { return }
+            let fetched = self.runGit(["fetch", "--quiet"], in: path,
+                                      environment: self.fetchEnvironment, timeout: 15) != nil
+            self.stateQueue.sync { _ = self.fetchInFlight.remove(path) }
+            if fetched { self.updateBadge(for: url) }
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // MARK: - Git Runner
+    // ─────────────────────────────────────────────────────────────────────
+
     // GIT_OPTIONAL_LOCKS=0 keeps status from rewriting .git/index under a lock.
-    private func runGit(_ arguments: [String], in directory: String) -> String? {
+    private var statusEnvironment: [String: String] {
+        ["HOME": realHome.path, "GIT_OPTIONAL_LOCKS": "0"]
+    }
+
+    // A fetch must never prompt: no terminal prompt, ssh in batch mode.
+    private var fetchEnvironment: [String: String] {
+        var environment = [
+            "HOME": realHome.path,
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_SSH_COMMAND": "/usr/bin/ssh -oBatchMode=yes -oConnectTimeout=5",
+        ]
+        // The launchd ssh-agent socket, when this process was given one.
+        environment["SSH_AUTH_SOCK"] = ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"]
+        return environment
+    }
+
+    private func runGit(_ arguments: [String], in directory: String,
+                        environment: [String: String], timeout: TimeInterval) -> String? {
         let output = run(gitURL, arguments, in: directory,
-                         environment: ["HOME": realHome.path, "GIT_OPTIONAL_LOCKS": "0"],
-                         timeout: 10)
+                         environment: environment, timeout: timeout)
         if output == nil {
             os_log("git %{public}@ in %{public}@ failed or timed out", log: log,
                    arguments.joined(separator: " "), directory)
