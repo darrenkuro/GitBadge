@@ -15,7 +15,9 @@
 
 GitBadge adds colored status badges to git repository folders in Finder. Navigate to your dev directory and instantly see which repos have uncommitted changes, need a push, are behind remote, or have no upstream — without opening a terminal.
 
-The extension monitors `~/Documents/dev` and checks each subfolder for a `.git` directory. It runs `git status` and `git rev-list` in parallel across all repos, with `git fetch` to ensure remote tracking is accurate.
+The extension monitors `~/Documents/dev` and checks each subfolder for a `.git` directory. The badge comes from one local `git status --porcelain=v2 --branch` per repo, so it shows at once and never waits on the network.
+
+A background `git fetch` then brings the remote state up to date: at most once per repo every 5 minutes, with a 15-second timeout and no prompts. If it fails (offline, no credentials, timeout), the badge keeps showing the last known remote state.
 
 ## Badge States
 
@@ -26,21 +28,27 @@ The extension monitors `~/Documents/dev` and checks each subfolder for a `.git` 
 | ● | Blue | **Pull** — behind remote, needs pull |
 | ● | Yellow | **Dirty** — uncommitted changes |
 | ● | Red | **Diverged** — both ahead and behind remote |
-| ● | Gray | **No Remote** — no upstream tracking branch configured |
+| ● | Gray | **No Remote** — no upstream tracking branch, upstream ref missing, or detached HEAD |
+
+No badge on a repo means git could not run there.
 
 ## Project Structure
 
 ```
 GitBadge/
+├── .github/workflows/ci.yml       # Build and test on GitHub Actions
 ├── App/
-│   └── GitBadgeApp.swift          # Minimal host app (required for extension loading)
+│   ├── AppIcon.icns
+│   ├── GitBadgeApp.swift          # Minimal host app (required for extension loading)
+│   └── Info.plist
 ├── Extension/
-│   ├── GitBadgeSync.swift         # FinderSync extension — badge logic, git commands
+│   ├── GitBadgeSync.swift         # FinderSync extension — badge requests, cache, fetch
+│   ├── GitStatus.swift            # Pure logic — status parser, fetch decision, git runner
 │   ├── GitBadgeExtension.entitlements
 │   └── Info.plist
-├── project.yml                    # xcodegen project definition
-└── tasks/
-    └── todo.md
+├── Tests/
+│   └── GitStatusTests.swift       # Unit tests for GitStatus.swift
+└── project.yml                    # xcodegen project definition
 ```
 
 ## Usage
@@ -53,22 +61,42 @@ GitBadge/
 
 ### Build & Install
 
+Signing is automatic with the team in `project.yml`; set `DEVELOPMENT_TEAM` to your own.
+
 ```sh
 xcodegen generate
-xcodebuild -scheme GitBadge -configuration Debug build
-cp -R ~/Library/Developer/Xcode/DerivedData/GitBadge-*/Build/Products/Debug/GitBadge.app /Applications/
-open /Applications/GitBadge.app
+xcodebuild -scheme GitBadge -configuration Release -derivedDataPath build build
+APP=build/Build/Products/Release/GitBadge.app
+EXT=Contents/PlugIns/GitBadgeExtension.appex
+
+pkill -x GitBadgeExtension
+rm -rf /Applications/GitBadge.app && ditto "$APP" /Applications/GitBadge.app
+
+# The build copy registers itself as a second extension: remove it
+pluginkit -r "$PWD/$APP/$EXT"
+rm -rf build
+
+pluginkit -a "/Applications/GitBadge.app/$EXT"
+pluginkit -m -v -i com.darrenkuro.GitBadge.Extension   # path under /Applications
+```
+
+To run the tests:
+
+```sh
+xcodebuild -scheme GitBadge -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build test
 ```
 
 ### Enable the Extension
 
-1. **System Settings → General → Login Items & Extensions → Finder Extensions**
-2. Toggle **GitBadgeExtension** on
+1. **System Settings → General → Login Items & Extensions → Extensions**
+2. In the **GitBadge** row, click ⓘ and turn **File Provider** on
 3. Navigate to `~/Documents/dev` in Finder
+
+On macOS 14 the switch is under **Privacy & Security → Extensions → Added Extensions**. From a terminal: `pluginkit -e use -i com.darrenkuro.GitBadge.Extension`.
 
 ### Context Menu
 
-Right-click any repo folder for **Refresh Git Status** to clear the cache and re-check.
+Right-click any repo folder for **Refresh Git Status** to re-check it and fetch right away, ignoring the 5-minute limit.
 
 ---
 
@@ -81,7 +109,9 @@ FinderSync extensions must run sandboxed. This creates several constraints:
 
 - **HOME redirect** — the sandbox maps `~/` to `~/Library/Containers/<bundle-id>/Data/`, so git can't find `~/.gitconfig`. The extension resolves the real home via `getpwuid()` and passes it as `HOME` to git.
 - **xcrun blocked** — `/usr/bin/git` is an xcrun shim that refuses to run in a sandbox. The extension uses the real git binary from the Xcode toolchain directly.
-- **Entitlements** — the extension needs `network.client` (for `git fetch`) and a temporary file access exception for read-write to `/`.
+- **Entitlements** — the extension gets the network (for the background fetch), read-write access to the watched folder only (a fetch writes `.git`), and read-only access to the rest of what git needs: its config (`~/.gitconfig`, `~/.config/git/`, and `/nix/store/`, where home-manager keeps that config) and what authenticates a fetch. For HTTPS that is `~/.config/gh/`, used by the `gh` credential helper; for SSH it is `~/.ssh/known_hosts`, the key `~/.ssh/id_rsa` and the file included from `~/.ssh/config`. A fetch that needs anything else fails quietly and the badge keeps the last known remote state.
+- **Read-only status** — `git status` runs with `GIT_OPTIONAL_LOCKS=0`, so a badge check never rewrites `.git/index` under a commit or rebase in a terminal.
+- **Another folder** — change `watchedFolder` in `Extension/GitBadgeSync.swift` and the `home-relative-path.read-write` entry in `Extension/GitBadgeExtension.entitlements`.
 
 ### FinderSync vs FileProvider
 
@@ -89,7 +119,7 @@ Badge icons in FinderSync are static image overlays rendered at ~16px by Finder.
 
 ### Thread Safety
 
-`statusCache` is a plain Swift dictionary accessed from both the main thread (badge requests) and background threads (git status checks). All access is protected by a serial `DispatchQueue`.
+The badge cache and the in-flight and last-fetch bookkeeping are plain Swift collections accessed from both the main thread (badge requests) and background threads (git runs). All access goes through the serial `stateQueue`. Status runs and fetches use separate operation queues, capped at 4 and 2 processes, so a slow remote never delays a badge.
 
 </details>
 
