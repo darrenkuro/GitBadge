@@ -3,6 +3,7 @@ GitBadge.xcodeproj/
 
 # Xcode build output and user data
 build/
+.build/
 DerivedData/
 *.app
 xcuserdata/
@@ -10,6 +11,23 @@ xcuserdata/
 # Env
 .env
 .env.*
+!.env.example
 
 # macOS
 .DS_Store
+._*
+.AppleDouble
+.LSOverride
+.Spotlight-V100
+.Trashes
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+*.bak
+
+# Local settings
+.claude/settings.local.json
