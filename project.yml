@@ -5,6 +5,7 @@ settings:
     MACOSX_DEPLOYMENT_TARGET: "14.0"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: 3UVC96XN6D
+    APP_GROUP: "$(DEVELOPMENT_TEAM).com.darrenkuro.GitBadge"
 
 targets:
 
@@ -15,10 +16,12 @@ targets:
       - path: App
         excludes:
           - Info.plist
+      - Shared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.darrenkuro.GitBadge
         INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/GitBadge.entitlements
         GENERATE_INFOPLIST_FILE: true
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
@@ -35,6 +38,7 @@ targets:
       - path: Extension
         excludes:
           - Info.plist
+      - Shared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.darrenkuro.GitBadge.Extension
