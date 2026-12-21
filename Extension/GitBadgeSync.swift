@@ -100,7 +100,6 @@ class GitBadgeSync: FIFinderSync {
         let devFolder = realHome.appendingPathComponent(watchedFolder)
 
         FIFinderSyncController.default().directoryURLs = [devFolder]
-        os_log("GitBadgeSync init — monitoring: %{public}@, git: %{public}@", log: log, devFolder.path, gitURL.path)
 
         // ── Register badge images ───────────────────────────────────────
         // Each badge has: an image, a label (for accessibility), and an ID.
@@ -117,7 +116,7 @@ class GitBadgeSync: FIFinderSync {
         for badge in badges {
             guard let image = NSImage(systemSymbolName: badge.symbol,
                                       accessibilityDescription: badge.label) else {
-                os_log("Failed to load SF Symbol: %{public}@", log: log, badge.symbol)
+                os_log("Failed to load SF Symbol: %{public}@", log: log, type: .error, badge.symbol)
                 continue
             }
             let tinted = image.withSymbolConfiguration(
@@ -143,12 +142,9 @@ class GitBadgeSync: FIFinderSync {
     }
 
     private func requestBadge(for url: URL, forceFetch: Bool) {
-        os_log("requestBadgeIdentifier called for: %{public}@", log: log, url.path)
-
         // Quick check: is this a git repo root?
         let gitDir = url.appendingPathComponent(".git").path
         guard FileManager.default.fileExists(atPath: gitDir) else {
-            os_log("No .git dir at: %{public}@", log: log, gitDir)
             return  // Not a git repo — no badge
         }
 
@@ -217,7 +213,6 @@ class GitBadgeSync: FIFinderSync {
                             environment: statusEnvironment, timeout: 10)
         // No result means git could not run: an empty identifier removes the badge.
         let identifier = status.map(badge(forPorcelainV2:))?.rawValue ?? ""
-        os_log("Badge for %{public}@: %{public}@", log: log, url.lastPathComponent, identifier)
         stateQueue.sync { statusCache[url.path] = (identifier, Date()) }
         FIFinderSyncController.default().setBadgeIdentifier(identifier, for: url)
         return status
@@ -279,8 +274,8 @@ class GitBadgeSync: FIFinderSync {
         let output = run(gitURL, arguments, in: directory,
                          environment: environment, timeout: timeout)
         if output == nil {
-            os_log("git %{public}@ in %{public}@ failed or timed out", log: log,
-                   arguments.joined(separator: " "), directory)
+            os_log("git %{public}@ failed or timed out in %{private}@", log: log, type: .error,
+                   arguments.first ?? "", directory)
         }
         return output
     }
